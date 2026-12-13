@@ -1,29 +1,17 @@
 ---
-import '@fontsource/instrument-serif/latin-400.css';
-import '@fontsource/instrument-serif/latin-400-italic.css';
-import '@fontsource-variable/instrument-sans/wght.css';
-import '@fontsource-variable/jetbrains-mono/wght.css';
-import '../styles/cafe.css';
-import { buildScene } from '../lib/scene.js';
-import { irani, night } from '../lib/themes.js';
-import { concepts, courses, orderRoute, pinLabels, dishes } from '../data/concepts.js';
+import '@fontsource/cormorant-garamond/latin-500.css';
+import '@fontsource/cormorant-garamond/latin-600.css';
+import '@fontsource/cormorant-garamond/latin-500-italic.css';
+import '@fontsource/cormorant-garamond/latin-600-italic.css';
+import '@fontsource-variable/inter/wght.css';
+import '../styles/diner.css';
+import { concepts, courses, pinLabels } from '../data/concepts.js';
 
-const day = buildScene(irani);
-const dark = buildScene(night);
-const [, , vbW, vbH] = day.viewBox.split(' ').map(Number);
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-
-// the flow drawn in Cloud view: the main path of an order, pin to pin
-const flowIds = ['sign', 'door', 'bouncer', 'host', 'waiter', 'pass', 'rail', 'chef', 'stations', 'prep', 'pantry'];
-const pinById = Object.fromEntries(day.pins.map((p) => [p.id, p.at]));
-const flowPath = 'M' + flowIds.map((id) => pinById[id].join(',')).join(' L');
-
+const data = { concepts, courses, pinLabels };
 const numbered = courses.map((co) => ({ ...co, items: concepts.filter((c) => c.course === co.id) }));
-const data = { concepts, courses, orderRoute, pinLabels, dishes, pins: pinById };
-
-const pal = (p) => `--bg:${p.bg};--bg-hi:${p.bgHi};--ink:${p.ink};--ink-2:${p.ink2};--ink-3:${p.ink3};--line:${p.line};--surface:${p.surface};--accent:${p.accent};--accent-ink:${p.accentInk};--board:${p.board};--board-ink:${p.boardInk};--board-ink-2:${p.boardInk2};`;
 const title = 'The System Diner · system design, explained by a café';
-const desc = 'A small café whose kitchen is a working systems diagram. Tap the waiter to learn load balancing, watch an order travel end to end, and turn on rush hour.';
+const desc = 'Walk into a small café whose kitchen is a working systems diagram. The waiter is a load balancer, the ticket rail is a queue, the pantry is the database.';
 ---
 <!doctype html>
 <html lang="en">
@@ -34,90 +22,50 @@ const desc = 'A small café whose kitchen is a working systems diagram. Tap the 
     <meta name="description" content={desc} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={desc} />
-    <meta name="theme-color" content={irani.page.bg} media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content={night.page.bg} media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4ebdd" />
     <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
-    <style set:html={`:root{${pal(irani.page)}}@media (prefers-color-scheme: dark){:root{${pal(night.page)}}}`}></style>
-    <script is:inline>document.documentElement.classList.add('js');</script>
+    <script is:inline>
+      document.documentElement.classList.add('js');
+      if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.time = 'night';
+    </script>
   </head>
   <body>
     <a class="skip" href="#menu">Skip to the menu</a>
     <header class="bar">
-      <a class="word" href={`${base}/`}>
-        <span class="serif">The System Diner</span>
-        <small class="mono">a café whose kitchen is a systems diagram</small>
+      <a class="brand" href={`${base}/`}>
+        <span class="brand-name">The System Diner</span>
+        <span class="brand-sub">System design, served one dish at a time</span>
       </a>
-      <nav class="controls js-only" aria-label="Café controls">
+      <div class="bar-actions js-only">
         <div class="seg" role="radiogroup" aria-label="Labels">
           <button type="button" role="radio" aria-checked="true" data-view="kitchen">Kitchen</button>
           <button type="button" role="radio" aria-checked="false" data-view="cloud">Cloud</button>
         </div>
-        <button type="button" class="btn primary" data-action="order">Place an order</button>
-        <button type="button" class="switch" role="switch" aria-checked="false" data-action="rush"><span class="knob" aria-hidden="true"></span>Rush hour</button>
-      </nav>
+        <button type="button" class="icon-btn" id="time-btn" aria-label="Switch to night"><span class="sun" aria-hidden="true"></span></button>
+      </div>
     </header>
 
     <main>
-      <section class="stage" aria-label="The café">
-        <div class="pan" id="pan">
-          <div class="scene" id="scene" data-view="kitchen" style={`--scene-ar:${vbW}/${vbH}`}>
-            <div class="tilt" id="tilt">
-              <div class="layer-set day">
-                <svg class="layer back" viewBox={day.viewBox} aria-hidden="true" set:html={day.back} />
-                <svg class="layer mid" viewBox={day.viewBox} aria-hidden="true" set:html={day.mid} />
-                <svg class="layer front" viewBox={day.viewBox} aria-hidden="true" set:html={day.front} />
-              </div>
-              <div class="layer-set night">
-                <svg class="layer back" viewBox={dark.viewBox} aria-hidden="true" set:html={dark.back} />
-                <svg class="layer mid" viewBox={dark.viewBox} aria-hidden="true" set:html={dark.mid} />
-                <svg class="layer front" viewBox={dark.viewBox} aria-hidden="true" set:html={dark.front} />
-              </div>
-              <svg class="layer pins" viewBox={day.viewBox} role="group" aria-label="Things in the café">
-                <path class="flow" d={flowPath} />
-                <circle class="token" r="9" cx="0" cy="0" />
-                {day.pins.map(({ id, at }) => (
-                  <g class={`pin pin-${id}`} data-spot={id} transform={`translate(${at[0]} ${at[1]})`} tabindex="0" role="button" aria-label={`${pinLabels[id][0]}: ${pinLabels[id][1]}`}>
-                    <circle r="22" class="hit" />
-                    <circle r="11" class="halo" />
-                    <circle r="5.5" class="dot" />
-                    <g class="tag">
-                      <rect x="10" y="-11" rx="11" height="22" width={pinLabels[id][0].length * 6.9 + 18} class="tag-k" />
-                      <text x="19" y="4" class="tag-k">{pinLabels[id][0]}</text>
-                      <rect x="10" y="-11" rx="11" height="22" width={pinLabels[id][1].length * 6.9 + 18} class="tag-c" />
-                      <text x="19" y="4" class="tag-c">{pinLabels[id][1]}</text>
-                    </g>
-                  </g>
-                ))}
-              </svg>
-            </div>
-          </div>
+      <section class="stage js-only" id="stage" data-view="kitchen" aria-label="The café. Tap the floor to walk, tap anything to read about it.">
+        <canvas id="cafe-canvas"></canvas>
+        <div class="labels" id="labels"></div>
+        <div class="card" id="card" role="dialog" aria-live="polite" hidden></div>
+        <button type="button" class="skip-intro" id="skip-intro" hidden>Skip the walk-in</button>
+        <div class="cam" aria-label="View">
+          <button type="button" data-cam="left" aria-label="Turn left">↺</button>
+          <button type="button" data-cam="right" aria-label="Turn right">↻</button>
+          <button type="button" data-cam="in" aria-label="Zoom in">+</button>
+          <button type="button" data-cam="out" aria-label="Zoom out">−</button>
+          <button type="button" data-cam="reset" aria-label="Reset the view" class="wide">Reset</button>
         </div>
-        <div class="pan-hint js-only">
-          <p class="mono">Drag sideways to look around · tap a dot</p>
-          <button type="button" class="btn ghost tilt-btn" data-action="tilt" hidden>Tilt with your phone</button>
-        </div>
-
-        <aside class="panel" id="panel" aria-live="polite" tabindex="-1">
-          <button type="button" class="close" data-action="close" aria-label="Close">×</button>
-          <div class="panel-body" id="panel-body">
-            <div class="intro">
-              <p class="eyebrow mono">Welcome in</p>
-              <h1 class="serif">Every part of this café is a part of a system.</h1>
-              <p>The waiter is a load balancer. The ticket rail is a message queue. The pantry is the database. <span class="js-only">Tap anything with a dot to see how it works in the kitchen and in the cloud.</span><noscript>The menu below explains every one, in the kitchen and in the cloud.</noscript></p>
-              <ul class="intro-actions js-only">
-                <li><button type="button" class="link" data-action="order">Place an order</button> and follow one request end to end.</li>
-                <li><button type="button" class="link" data-action="rush">Start rush hour</button> and watch the kitchen scale.</li>
-                <li>Switch to <button type="button" class="link" data-view="cloud">Cloud</button> to see the diagram behind the kitchen.</li>
-              </ul>
-            </div>
-          </div>
-        </aside>
+        <p class="howto"><span>Drag to turn</span><span>Tap the floor to walk</span><span>Tap anything to read it</span></p>
       </section>
 
-      <section class="board" id="menu" aria-labelledby="menu-title">
-        <div class="board-head">
-          <h2 class="serif" id="menu-title">Today’s menu</h2>
-          <p class="mono">{concepts.length} dishes, each a system design idea. Starters first.</p>
+      <section class="menu" id="menu" aria-labelledby="menu-title">
+        <div class="menu-head">
+          <p class="menu-eyebrow">The menu</p>
+          <h2 id="menu-title">Every dish is a system design idea</h2>
+          <p class="menu-sub">{concepts.length} of them, from the basics to keeping it running. Open any dish to read it.</p>
         </div>
         <div class="courses">
           {numbered.map((co) => (
@@ -126,18 +74,19 @@ const desc = 'A small café whose kitchen is a working systems diagram. Tap the 
               <p class="course-blurb">{co.blurb}</p>
               <ol>
                 {co.items.map((c) => (
-                  <li id={`dish-${c.id}`}>
-                    <details data-concept={c.id}>
+                  <li>
+                    <details>
                       <summary>
                         <span class="dish">{c.kitchen}</span>
                         <i aria-hidden="true"></i>
-                        <b>{c.cloud}</b>
+                        <span class="cloud">{c.cloud}</span>
                       </summary>
                       <div class="dish-body">
-                        <p><span class="mono">In the kitchen</span>{c.k}</p>
-                        <p><span class="mono">In the cloud</span>{c.c}</p>
-                        <p><span class="mono">You’ll meet it as</span>{c.seen}</p>
-                        {c.note && <p class="note"><span class="mono">Where I’ve seen it</span>{c.note}</p>}
+                        <p><span>In the kitchen</span>{c.k}</p>
+                        <p><span>In the cloud</span>{c.c}</p>
+                        <p><span>You’ll meet it as</span>{c.seen}</p>
+                        {c.note && <p class="note"><span>Where I’ve seen it</span>{c.note}</p>}
+                        {c.spot && <button type="button" class="show-me js-only" data-show={c.id}>Show me in the café</button>}
                       </div>
                     </details>
                   </li>
@@ -150,11 +99,18 @@ const desc = 'A small café whose kitchen is a working systems diagram. Tap the 
     </main>
 
     <footer class="foot">
-      <p>Made by Harshitha. <a href="/">Back to the portfolio</a></p>
-      <p class="mono">Drawn in code · no images · works without JavaScript</p>
+      <p>Made by Harshitha · <a href="/">Back to the portfolio</a></p>
+      <button type="button" class="link js-only" data-cam="replay">Walk in again</button>
     </footer>
 
     <script type="application/json" id="cafe-data" set:html={JSON.stringify(data)} />
-    <script src="../scripts/cafe.js"></script>
+    <script>
+      import { startCafe } from '../three/cafe3d.js';
+      const data = JSON.parse(document.getElementById('cafe-data').textContent);
+      startCafe(data).catch((e) => {
+        console.error(e);
+        document.documentElement.classList.add('no-webgl');
+      });
+    </script>
   </body>
 </html>

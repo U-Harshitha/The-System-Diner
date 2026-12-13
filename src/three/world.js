@@ -79,7 +79,7 @@ export function person({ body = C.navy, skin = C.skin[0], hair = C.navyDeep, h =
 }
 
 // a canvas texture for painted signs and boards
-function textTexture(lines, { w = 1024, h = 256, bg = C.navy, fg = C.honeyLight, font = '600 120px "Cormorant Garamond"', sub } = {}) {
+export function textTexture(lines, { w = 1024, h = 256, bg = C.navy, fg = C.honeyLight, font = '600 120px "Cormorant Garamond"', sub } = {}) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -102,7 +102,7 @@ function textTexture(lines, { w = 1024, h = 256, bg = C.navy, fg = C.honeyLight,
   return t;
 }
 
-function checkerTexture(a, b, n = 8) {
+export function checkerTexture(a, b, n = 8) {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const x = c.getContext('2d');
