@@ -1,0 +1,76 @@
+---
+// Sample of the walk-in café (first few seconds): street, sign, door, inside.
+import '@fontsource/cormorant-garamond/latin-500.css';
+import '@fontsource/cormorant-garamond/latin-600.css';
+import '@fontsource/cormorant-garamond/latin-500-italic.css';
+import '@fontsource/cormorant-garamond/latin-600-italic.css';
+import '@fontsource-variable/inter/wght.css';
+import '../styles/walk.css';
+import { concepts, courses, voices, pinLabels } from '../data/concepts.js';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const data = { concepts, courses, voices, pinLabels };
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>The System Diner · walk in</title>
+    <meta name="description" content="Walk into a café whose kitchen is a working systems diagram." />
+    <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
+  </head>
+  <body>
+    <canvas id="cafe-canvas" aria-label="A 3D café you walk into as you scroll"></canvas>
+
+    <header class="top">
+      <a class="mark" href={`${base}/walk/`}>
+        <span class="mark-name">The System Diner</span>
+        <span class="mark-sub">a café that explains system design</span>
+      </a>
+      <div class="top-actions">
+        <button type="button" class="pill" id="above-btn" aria-pressed="false">View from above</button>
+        <button type="button" class="round" id="time-btn" aria-label="Switch to night"><span class="sun" aria-hidden="true"></span></button>
+      </div>
+    </header>
+
+    <div class="caption" aria-live="polite">
+      <p class="cap-num" id="cap-num">01</p>
+      <div>
+        <p class="cap-title" id="cap-title">The street</p>
+        <p class="cap-hint" id="cap-hint"></p>
+      </div>
+    </div>
+
+    <nav class="lookpad" aria-label="Look around">
+      <button type="button" data-look="up" aria-label="Look up">↑</button>
+      <button type="button" data-look="left" aria-label="Look left">←</button>
+      <button type="button" data-look="center" aria-label="Look ahead" class="mid">•</button>
+      <button type="button" data-look="right" aria-label="Look right">→</button>
+      <button type="button" data-look="down" aria-label="Look down">↓</button>
+    </nav>
+
+    <p class="scroll-cue" aria-hidden="true"><span>Scroll to walk in</span><i></i></p>
+
+    <div class="say" id="say" role="dialog" aria-live="polite" hidden></div>
+    <div class="tip" id="tip" hidden></div>
+
+    <div class="menu-book" id="menu-book" hidden role="dialog" aria-modal="true" aria-label="The menu">
+      <div class="book">
+        <span class="ribbon" aria-hidden="true"></span>
+        <button type="button" class="book-close" aria-label="Close the menu">×</button>
+        <div class="book-pages"></div>
+      </div>
+    </div>
+
+    <div id="walk-track" class="track" aria-hidden="true"></div>
+
+    <noscript><p class="nojs">The walk-in café needs JavaScript. <a href={`${base}/`}>Read the menu instead</a>.</p></noscript>
+
+    <script type="application/json" id="cafe-data" set:html={JSON.stringify(data)} />
+    <script>
+      import { startCafe } from '../three/app.js';
+      const data = JSON.parse(document.getElementById('cafe-data').textContent);
+      startCafe(data);
+    </script>
+  </body>
+</html>

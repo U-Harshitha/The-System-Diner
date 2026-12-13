@@ -12,6 +12,14 @@ export const courses = [
 export const concepts = [
   // ───────── Starters ─────────
   {
+    id: 'network', course: 'starters', spot: true,
+    kitchen: 'The street outside', cloud: 'The network',
+    k: 'Every customer, supplier and rider arrives along the same streets. Traffic jams slow everyone down.',
+    c: 'Requests travel over shared networks between the user and your servers. Distance and congestion add delay you don\u2019t control.',
+    seen: 'The public internet, a VPC, latency between regions.',
+    note: '',
+  },
+  {
     id: 'customer', course: 'starters', spot: true,
     kitchen: 'The customer', cloud: 'Client',
     k: 'Someone walks in hungry. They don’t care how the kitchen works; they want food.',
@@ -379,6 +387,8 @@ export const concepts = [
 
 // Short names on the pins in the café: [kitchen, cloud]
 export const pinLabels = {
+  network: ['Street', 'Network'],
+  menu: ['Menu board', 'API contract'],
   sign: ['Signboard', 'DNS'],
   door: ['Front door', 'Entry point'],
   bouncer: ['Bouncer', 'Firewall'],
@@ -428,3 +438,19 @@ export const orderRoute = [
   { spot: 'pass', cloud: 'Response', say: 'The plate comes back out over the pass.' },
   { spot: 'waiter', cloud: 'Response delivered', say: 'The waiter brings it to your table. Enjoy.' },
 ];
+
+// One line each thing says when you tap it (shown in the dialogue box above it).
+export const voices = {
+  network: 'Everyone reaches the café along me: customers, suppliers, riders. When I’m jammed, every order is late.',
+  sign: 'You searched “The System Diner” and found me. I turn a name you remember into an address you can walk to.',
+  door: 'I’m the one way in from the street. Everything else in here stays private.',
+  bouncer: 'I check everyone before they get a table. If you’re on the list, you’re not coming in.',
+  menu: 'You can only order what’s written on me, in the way it’s written. The kitchen can change; my promise stays.',
+  host: 'Name on the booking? That proves who you are. Whether you get the window table is a different question.',
+  customer: 'We just want our food. We don’t care how the kitchen is arranged.',
+  waiter: 'Two cooks can make your dosa. I hand each ticket to whoever is less busy, and skip anyone who’s gone home.',
+  pass: 'Every order goes in and every plate comes out across me. I check it, stamp it and send it to the right station.',
+  rail: 'Tickets wait on me in order. Cooks take the next one when their hands are free, not when the waiter shouts.',
+  pantry: 'Everything is really kept here. Slower to reach than the counter, but nothing is lost when the shift ends.',
+  stations: 'Dosa, grill, coffee, desserts. Each of us does one job, with our own tools.',
+};
