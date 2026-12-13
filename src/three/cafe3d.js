@@ -249,7 +249,7 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
     }
     // walk up to something and its name appears, as if you'd hovered it
     let nearId = null, best = 2.4;
-    if (you.visible) for (const p of shown) {
+    if (you.visible && stage.dataset.mode === 'explore') for (const p of shown) {
       const a = D.anchors[p.id];
       const d = Math.hypot(a.x - you.position.x, a.z - you.position.z);
       if (d < best) { best = d; nearId = p.id; }
