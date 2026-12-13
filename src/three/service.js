@@ -40,7 +40,7 @@ function sync(a, b) {
 export function startService(cafe) {
   const { scene, D, layer, reduce } = cafe;
   const panel = $('#sim');
-  const modes = [...document.querySelectorAll('[data-mode]')];
+  const modes = [...document.querySelectorAll('button[data-mode]')];
   let mode = 'explore';
   let run = 0; // bumps on every mode change, so old timers and walks stop quietly
 
@@ -84,6 +84,7 @@ export function startService(cafe) {
     if (!cafe.introDone && m !== 'explore') return;
     run++;
     mode = m;
+    autoplay = true;
     modes.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
     cafe.closeCard();
     cafe.mark(null);
@@ -100,7 +101,7 @@ export function startService(cafe) {
     if (cafe.isPhone()) $('.modes').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
   }
   document.addEventListener('click', (e) => {
-    const m = e.target.closest('[data-mode]');
+    const m = e.target.closest('button[data-mode]');
     if (m) setMode(m.dataset.mode);
   });
 
@@ -115,6 +116,17 @@ export function startService(cafe) {
     for (const c of cooksHome) c.visible = false;
     smoke.forEach((s) => (s.visible = false));
     broken = false;
+  }
+
+  // ───────── autoplay, shared by the panels
+  let autoplay = true;
+  const autoRow = () => `<div class="auto"><span class="auto-bar ${autoplay ? '' : 'paused'}" aria-hidden="true"><i></i></span><button type="button" class="auto-btn" data-auto="1" aria-label="${autoplay ? 'Pause' : 'Play'}">${autoplay ? '❚❚ Pause' : '▶ Play'}</button></div>`;
+  function autoBar(ms) {
+    const i = panel.querySelector('.auto-bar i');
+    if (!i) return;
+    i.style.animation = 'none';
+    void i.offsetWidth;
+    i.style.animation = autoplay && ms ? `auto-fill ${ms}ms linear forwards` : 'none';
   }
 
   // ───────── 1. Place an order
@@ -151,6 +163,24 @@ export function startService(cafe) {
 
   function orderMode() {
     let dish = null, branch = null, i = 0, no = 400 + Math.floor(Math.random() * 500);
+    const my = run;
+    let timer = 0, served = 0;
+    // it plays on its own: a dish is picked, the ticket moves on every few seconds, then the next order starts
+    function later(ms, fn) {
+      clearTimeout(timer);
+      autoBar(ms);
+      if (!autoplay) return;
+      timer = setTimeout(() => { if (my === run && autoplay) fn(); }, ms);
+    }
+    function plan() {
+      if (!dish) return later(2200, () => pick(dishes[served % dishes.length].id));
+      const r = route();
+      if (r[i].spot === 'prep' && branch === null) return later(3800, () => { branch = served % 2 ? 'hit' : 'miss'; go(i); });
+      if (i === r.length - 1) return later(5200, again);
+      later(4400, () => go(i + 1));
+    }
+    function pick(id) { dish = dishes.find((x) => x.id === id); food.material.color.set(foodColour[dish.id]); go(0); }
+    function again() { served++; dish = null; branch = null; i = 0; no++; ticket.visible = false; cafe.mark(null); cafe.aim(V(8, 0.6, 7), { zoom: 0.9 }); render(); }
     add(ticket);
     ticket.visible = false;
     cafe.aim(V(8, 0.6, 7), { zoom: 0.9 });
@@ -177,10 +207,11 @@ export function startService(cafe) {
       if (!dish) {
         patch(panel, `
           <p class="sim-kicker">Place an order · A request, end to end</p>
+          ${autoRow()}
           <h2 class="sim-title">What would you like?</h2>
           <p class="sim-text">Pick a dish and follow its ticket from the street to your table. Every stop is a part of a real system.</p>
           <div class="dish-pick">${dishes.map((d) => `<button type="button" data-dish="${d.id}"><b>${esc(d.name)}</b><span>${esc(d.station)}</span></button>`).join('')}</div>`);
-        return;
+        return plan();
       }
       const r = route();
       const s = r[i];
@@ -188,6 +219,7 @@ export function startService(cafe) {
       const last = i === r.length - 1;
       patch(panel, `
         <p class="sim-kicker">Ticket No. ${no} · ${esc(dish.name)}</p>
+        ${autoRow()}
         <div class="sim-dots" aria-hidden="true">${r.map((_, k) => `<i class="${k < i ? 'done' : k === i ? 'now' : ''}"></i>`).join('')}</div>
         <p class="sim-step">Stop ${i + 1} of ${r.length} · ${esc(cafe.label(s.spot)[0])}</p>
         <h2 class="sim-title">${esc(atFork ? 'Is it already prepped?' : s.cloud)}</h2>
@@ -199,15 +231,17 @@ export function startService(cafe) {
               ${last ? `<button type="button" class="sim-btn" data-step="again">Order again</button>` : `<button type="button" class="sim-btn" data-step="next">Next stop</button>`}
             </div>`}
         <button type="button" class="sim-link" data-read="${s.spot}">Read about ${esc(cafe.label(s.spot)[0].toLowerCase())}</button>`);
+      plan();
     }
     panel.onclick = (e) => {
       const b = e.target.closest('button'); const d = { ...b?.dataset };
       if (!b) return;
-      if (d.dish) { dish = dishes.find((x) => x.id === d.dish); food.material.color.set(foodColour[dish.id]); go(0); }
+      if (d.auto) { autoplay = !autoplay; render(); return; }
+      if (d.dish) pick(d.dish);
       if (d.branch) { branch = d.branch; go(i); }
       if (d.step === 'next') go(i + 1);
       if (d.step === 'back') { if (i - 1 <= route().findIndex((x) => x.spot === 'prep')) branch = null; go(i - 1); }
-      if (d.step === 'again') { dish = null; branch = null; i = 0; no++; ticket.visible = false; cafe.mark(null); cafe.aim(V(8, 0.6, 7), { zoom: 0.9 }); render(); }
+      if (d.step === 'again') again();
       if (d.read) cafe.openCard(d.read, true);
     };
     render();
@@ -247,6 +281,7 @@ export function startService(cafe) {
       const wait = st.queue / (st.cooks * COOK);
       patch(panel, `
         <p class="sim-kicker">Rush hour · Autoscaling</p>
+        ${autoRow()}
         <h2 class="sim-title">${esc({ ready: 'Lunch is about to hit', rush: 'Orders are coming in faster', scale: 'The head chef calls in a cook', drain: 'The queue is draining', calm: 'Lunch is over', done: 'Back to normal' }[st.phase])}</h2>
         <p class="sim-text">${esc(st.log)}</p>
         <div class="stats">
@@ -261,10 +296,12 @@ export function startService(cafe) {
           <button type="button" class="sim-link" data-read="rush">Read about autoscaling</button>
         </div>`);
     }
-    st.log = 'Three cooks keep up on a normal day. Start the rush and watch the ticket rail.';
+    st.log = 'Three cooks keep up on a normal day. Lunch starts in a moment: watch the ticket rail.';
     render();
+    setTimeout(() => { if (my === run && !started && autoplay) runRush(); }, reduce ? 300 : 2200);
     panel.onclick = (e) => {
       const b = e.target.closest('button'); const d = { ...b?.dataset };
+      if (d.auto) { autoplay = !autoplay; if (autoplay && !started) runRush(); render(); return; }
       if (d.rush) runRush();
       if (d.read) cafe.openCard(d.read, true);
     };
@@ -277,8 +314,9 @@ export function startService(cafe) {
       for (const c of extraCooks) c.visible = false;
       started = true; st.phase = 'rush'; st.log = 'Customers keep arriving. Tickets clip on to the rail faster than three cooks can clear them.'; render(); }
     rushTick = (dt) => {
-      if (my !== run || !started) return;
+      if (my !== run || !started || !autoplay) return;
       st.t += dt;
+      if (st.phase === 'done') { st.rest = (st.rest || 0) + dt; if (st.rest > 7) return runRush(); }
       st.queue = Math.max(0, st.queue + (arrivalRate(st.t) - st.cooks * COOK) * dt);
       st.coolDown -= dt;
       if (st.queue > 8 && st.coolDown <= 0 && st.cooks < 5) {
@@ -328,10 +366,11 @@ export function startService(cafe) {
     function render() {
       patch(panel, `
         <p class="sim-kicker">The bouncer · Firewall and rate limiting</p>
+        ${autoRow()}
         <h2 class="sim-title">Who gets in?</h2>
         <p class="sim-text">The bouncer checks everyone at the door against two rules. Switch a rule off and see who slips through.</p>
-        <label class="rule"><input type="checkbox" data-rule="banned" ${rules.banned ? 'checked' : ''}><span><b>Turn away anyone on the banned list</b><em>Firewall: block known bad addresses</em></span></label>
-        <label class="rule"><input type="checkbox" data-rule="group" ${rules.group ? 'checked' : ''}><span><b>No more than 2 from one group at a time</b><em>Rate limiting: cap requests per client</em></span></label>
+        <label class="rule"><input type="checkbox" data-rule="banned" ${rules.banned ? 'checked' : ''}><span><b>Turn away anyone on the banned list</b><em>Firewall: keep known troublemakers out</em></span></label>
+        <label class="rule"><input type="checkbox" data-rule="group" ${rules.group ? 'checked' : ''}><span><b>No more than 2 from one group at a time</b><em>Rate limiting: nobody gets to hog the place</em></span></label>
         <div class="stats">
           <div><b>${tally.in}</b><span>let in</span></div>
           <div><b>${tally.out}</b><span>turned away</span></div>
@@ -341,7 +380,7 @@ export function startService(cafe) {
         <button type="button" class="sim-link" data-read="bouncer">Read about firewalls</button>`);
     }
     render();
-    panel.onclick = (e) => { const b = e.target.closest('button'); const d = { ...b?.dataset }; if (d.read) cafe.openCard(d.read, true); };
+    panel.onclick = (e) => { const b = e.target.closest('button'); const d = { ...b?.dataset }; if (d.auto) { autoplay = !autoplay; render(); } if (d.read) cafe.openCard(d.read, true); };
     panel.onchange = (e) => { const r = e.target.dataset.rule; if (r) { rules[r] = e.target.checked; render(); } };
 
     const kinds = [
@@ -379,6 +418,7 @@ export function startService(cafe) {
     }
     (async () => {
       for (let n = 0; my === run; n++) {
+        while (!autoplay) if (!(await wait(400))) return;
         const k = kinds[n % kinds.length];
         if (k.kind === 'group') {
           group = 0;
@@ -411,6 +451,7 @@ export function startService(cafe) {
     function render() {
       patch(panel, `
         <p class="sim-kicker">The breaker · Circuit breaker</p>
+        ${autoRow()}
         <h2 class="sim-title">${esc({ closed: 'Closed: orders flow', open: 'Open: stop sending dosa orders', half: 'Half-open: try one order' }[st.state])}</h2>
         <p class="sim-text">${esc(st.log)}</p>
         <div class="states" aria-label="Breaker state">${['closed', 'open', 'half'].map((s) => `<span class="${st.state === s ? 'now' : ''}">${{ closed: 'Closed', open: 'Open', half: 'Half-open' }[s]}</span>`).join('<i aria-hidden="true">→</i>')}</div>
@@ -429,10 +470,15 @@ export function startService(cafe) {
       const b = e.target.closest('button'); const d = { ...b?.dataset };
       if (!b) return;
       if (d.read) cafe.openCard(d.read, true);
-      if (d.burner === 'break') { broken = true; st.log = 'The burner has gone out. Orders still go to the station, and they fail.'; dosaGlow.color.set('#3a3330'); render(); }
-      if (d.burner === 'fix') { broken = false; dosaGlow.color.set(C.honey); st.log = 'The burner is fixed, but the breaker does not know yet. It will find out on its next test order.'; render(); }
+      if (d.auto) { autoplay = !autoplay; render(); }
+      if (d.burner === 'break') breakIt();
+      if (d.burner === 'fix') fixIt();
     };
 
+    function breakIt() { broken = true; next = null; st.log = 'The burner has gone out. Orders still go to the station, and they fail.'; dosaGlow.color.set('#3a3330'); render(); }
+    function fixIt() { broken = false; next = null; dosaGlow.color.set(C.honey); st.log = 'The burner is fixed, but the breaker does not know yet. It will find out on its next test order.'; render(); }
+    // on its own: break the burner, fix it a little after the breaker trips, and break it again once all is well
+    let next = { at: performance.now() + (reduce ? 500 : 3000), fn: breakIt };
     const from = V(8.4, 1.5, 5.85), to = V(3.85, 1.5, 1.4);
     const flyer = add(new THREE.Group());
     const fslip = rbox(0.36, 0.48, 0.025, C.paper, { r: 0.008 });
@@ -456,6 +502,8 @@ export function startService(cafe) {
       let openedAt = 0;
       while (my === run) {
         if (!(await wait(1300))) return;
+        if (!autoplay) continue;
+        if (next && performance.now() > next.at) next.fn();
         if (st.state === 'open') {
           // fail fast: no ticket goes to the station
           st.idli++;
@@ -474,6 +522,7 @@ export function startService(cafe) {
           if (st.fails >= 3) {
             st.state = 'open';
             openedAt = performance.now();
+            next = { at: openedAt + 4500, fn: fixIt };
             D.breakerLever.rotation.z = -0.9;
             st.log = 'Three failures in a row. The breaker trips: dosa orders stop going to the station, so cooks and customers stop waiting on it.';
           }
@@ -482,7 +531,7 @@ export function startService(cafe) {
           if (!(await fly(to, from, 800))) return;
           flyer.visible = false;
           st.served++;
-          if (st.state === 'half') { st.state = 'closed'; st.fails = 0; D.breakerLever.rotation.z = 0; st.log = 'The test order worked. The breaker closes and dosa orders flow again.'; }
+          if (st.state === 'half') { st.state = 'closed'; st.fails = 0; D.breakerLever.rotation.z = 0; st.log = 'The test order worked. The breaker closes and dosa orders flow again.'; next = { at: performance.now() + 8000, fn: breakIt }; }
           else { st.fails = 0; if (!st.log.startsWith('The burner is fixed')) st.log = 'Dosa orders go to the dosa station as normal.'; }
           render();
         }
@@ -490,11 +539,69 @@ export function startService(cafe) {
     })();
   }
 
+  // ───────── a kitchen at work: cooks shuffle along their stations, turn to the prep counter, and cook
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const crew = D.cooks.map((c, k) => ({ obj: c, home: c.position.x, gx: c.position.x, gz: c.position.z, face: Math.PI, wait: 0.6 + k * 0.9, k }));
+  const chefSpots = [[14.4, 4.4, -1.2], [13.4, 2.5, Math.PI], [15.1, 3.0, -2.2], [13.9, 4.6, -0.6]];
+  const head = { obj: D.chef, i: 0, wait: 2, k: 7 };
+  function turnTo(o, a, dt) {
+    let d = a - o.rotation.y;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    o.rotation.y += d * Math.min(1, dt * 6);
+  }
+  function workArms(o, t, k, on, style = 'cook') {
+    const arms = o.userData.arms;
+    if (!arms) return;
+    arms.forEach((a, s) => {
+      const want = !on ? 0 : style === 'point' ? (s === 1 ? -1.4 + Math.sin(t * 2 + k) * 0.15 : 0) : -0.75 + Math.sin(t * 7 + k + s * 2.2) * 0.35;
+      a.rotation.x += (want - a.rotation.x) * 0.15;
+    });
+  }
+  function stepTo(o, gx, gz, dt, speed) {
+    const p = o.position, d = Math.hypot(gx - p.x, gz - p.z);
+    if (d < 0.04) return false;
+    const st = Math.min(d, speed * dt);
+    p.x += ((gx - p.x) / d) * st;
+    p.z += ((gz - p.z) / d) * st;
+    turnTo(o, Math.atan2(gx - p.x, gz - p.z), dt * 2);
+    return true;
+  }
+  function kitchenAtWork(dt, t) {
+    if (reduce) return;
+    for (const c of crew) {
+      const moving = stepTo(c.obj, c.gx, c.gz, dt, 1.1);
+      legs(c.obj, t, moving);
+      if (!moving) turnTo(c.obj, c.face, dt);
+      workArms(c.obj, t, c.k, !moving);
+      c.wait -= dt;
+      if (c.wait <= 0 && !moving) {
+        // mostly cook at the station; now and then turn round to grab something from the prep counter
+        const toPrep = Math.random() < 0.35;
+        c.gx = clamp(c.home + rnd(-0.6, 0.6), 2.0, 13.6);
+        c.gz = toPrep ? 2.5 : 2.2;
+        c.face = toPrep ? 0 : Math.PI;
+        c.wait = rnd(2.2, 5);
+      }
+    }
+    const h = head, [hx, hz, hf] = chefSpots[h.i];
+    const moving = stepTo(h.obj, hx, hz, dt, 0.9);
+    legs(h.obj, t, moving);
+    if (!moving) turnTo(h.obj, hf, dt);
+    workArms(h.obj, t, h.k, !moving, 'point');
+    h.wait -= dt;
+    if (h.wait <= 0 && !moving) { h.i = (h.i + 1) % chefSpots.length; h.wait = rnd(2.5, 4.5); }
+    // extra cooks in rush hour cook too, once they're at their place
+    for (const c of [D.extraCook, extra2]) if (c.visible) workArms(c, t, 3, ![...actors].some((a) => a.obj === c));
+    D.anchors.chef.set(h.obj.position.x, 2.7, h.obj.position.z);
+  }
+
   // ───────── every frame
   cafe.onFrame((dt, t) => {
+    kitchenAtWork(dt, t);
     // walkers
     for (const a of actors) {
       if (a.my !== run) { actors.delete(a); continue; }
+      if (!autoplay && mode !== 'explore') { legs(a.obj, t, false); continue; }
       const p = a.obj.position;
       const goal = a.path[0];
       const d = Math.hypot(goal.x - p.x, goal.z - p.z);

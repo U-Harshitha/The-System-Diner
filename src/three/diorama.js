@@ -215,6 +215,9 @@ export function buildDiorama(scene) {
     cooks.add(at(c, x, 0, 2.2));
   });
   scene.add(tag(cooks, 'stations', [6.9, 3.9, 0.9]));
+  D.cooks = cooks.children;
+  // the kitchen floor can be walked: keep visitors out of the counters
+  D.obstacles.push({ box: [1.3, 0, 14.2, 1.6] }, { box: [2.9, 2.95, 13.1, 4.15] }, { box: [15.1, 0, 17.7, 1.5] }, { box: [15.4, 5.25, 17.8, 6.45] });
   const extra = person({ body: C.paper, skin: C.skin[3], hair: C.woodDark, apron: C.honey, hat: C.paper });
   extra.rotation.y = Math.PI;
   extra.position.set(8.1, 0, 2.45);
@@ -238,6 +241,7 @@ export function buildDiorama(scene) {
   chef.rotation.y = -Math.PI / 2 + 0.4;
   chef.position.set(14.4, 0, 4.4);
   scene.add(tag(chef, 'chef', [14.4, 2.7, 4.4]));
+  D.chef = chef;
 
   // the pass (API gateway) with heat lamps
   const pass = new THREE.Group();

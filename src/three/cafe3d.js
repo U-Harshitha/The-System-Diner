@@ -11,7 +11,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export async function startCafe({ concepts, courses, pinLabels }) {
+export async function startCafe({ concepts, courses, pinLabels, meanings = {} }) {
   const byId = Object.fromEntries(concepts.map((c) => [c.id, c]));
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const isPhone = () => matchMedia('(max-width: 760px)').matches;
@@ -52,7 +52,7 @@ export async function startCafe({ concepts, courses, pinLabels }) {
   warm.position.set(9, 4, 8);
   scene.add(hemi, sun, sun.target, warm);
 
-  let night = matchMedia('(prefers-color-scheme: dark)').matches;
+  let night = false; // day by default; the moon button switches
   function applyTime() {
     document.documentElement.dataset.time = night ? 'night' : 'day';
     hemi.color.set(night ? '#6a78a6' : '#fff7ec');
@@ -86,7 +86,7 @@ export async function startCafe({ concepts, courses, pinLabels }) {
   const keys = new Set();
 
   function blocked(x, z) {
-    if (x < 0.45 || x > 17.6 || z < 6.9 || z > 13.55) return true;
+    if (x < 0.45 || x > 17.6 || z < 0.5 || z > 13.55) return true;
     const r = 0.3;
     for (const o of D.obstacles) {
       if (o.box) { const [x0, z0, x1, z1] = o.box; if (x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r) return true; }
@@ -114,8 +114,10 @@ export async function startCafe({ concepts, courses, pinLabels }) {
     ? { az: THREE.MathUtils.degToRad(68), el: THREE.MathUtils.degToRad(44), zoom: 0.9 }
     : { az: THREE.MathUtils.degToRad(42), el: THREE.MathUtils.degToRad(36), zoom: 0.88 });
   const view = { ...home(), fit: 60 };
+  const AZ_MIN = THREE.MathUtils.degToRad(2), AZ_MAX = THREE.MathUtils.degToRad(88);
   const want = { ...view };
   const target = center.clone();
+  const rest = center.clone(); // where the view looks when nothing else asks
   const fitPts = [[-6.5, 0, 0], [22.5, 0, 0], [-6.5, 0, 14.4], [22.5, 0, 14.4], [0, 4.6, 0], [18, 4.6, 0], [-0.3, 4.6, 14]].map((p) => new THREE.Vector3(...p));
   function orbitPose(v, tgt, out) {
     const d = v.fit * v.zoom;
@@ -209,6 +211,7 @@ export async function startCafe({ concepts, courses, pinLabels }) {
   }
   // label sizes, measured once per view so the cloud names can be kept from overlapping
   let measured = false;
+  let lastNear = null;
   const size = {};
   function placeLabels() {
     const r = stage.getBoundingClientRect();
@@ -244,6 +247,18 @@ export async function startCafe({ concepts, courses, pinLabels }) {
       l.classList.toggle('flip', flip);
       l.style.setProperty('--dy', `${dy}px`);
     }
+    // walk up to something and its name appears, as if you'd hovered it
+    let nearId = null, best = 2.4;
+    if (you.visible) for (const p of shown) {
+      const a = D.anchors[p.id];
+      const d = Math.hypot(a.x - you.position.x, a.z - you.position.z);
+      if (d < best) { best = d; nearId = p.id; }
+    }
+    if (nearId !== lastNear) {
+      if (lastNear && pins[lastNear]) pins[lastNear].classList.remove('near');
+      if (nearId) pins[nearId].classList.add('near');
+      lastNear = nearId;
+    }
     const s = toScreen(v3.set(you.position.x, 2.3, you.position.z));
     youTag.style.transform = `translate(${s.x}px, ${s.y}px)`;
     youTag.hidden = !you.visible;
@@ -265,9 +280,10 @@ export async function startCafe({ concepts, courses, pinLabels }) {
       <h2 class="card-title" tabindex="-1">${esc(c.kitchen)}</h2>
       <p class="card-cloud"><span>is the</span> ${esc(c.cloud)}</p>
       <div class="card-rule" aria-hidden="true"><i></i><span>✦</span><i></i></div>
+      ${meanings[id] ? `<p class="card-k">What it means</p><p class="card-p means">${esc(meanings[id])}</p>` : ''}
       <p class="card-k">In the kitchen</p><p class="card-p">${esc(c.k)}</p>
       <p class="card-k">In the cloud</p><p class="card-p">${esc(c.c)}</p>
-      <p class="card-k">You’ll meet it as</p><p class="card-p small">${esc(c.seen)}</p>
+      <p class="card-k">Where you’ll see it</p><p class="card-p small">${esc(c.seen)}</p>
       ${c.note ? `<p class="card-note">“${esc(c.note)}”</p>` : ''}`;
     card.hidden = false;
     card.classList.remove('in');
@@ -336,6 +352,7 @@ export async function startCafe({ concepts, courses, pinLabels }) {
   let drag = null;
   const pointers = new Map();
   canvas.addEventListener('pointerdown', (e) => {
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) { const [a, b] = [...pointers.values()]; drag = { pinch: Math.hypot(a.x - b.x, a.y - b.y), zoom: want.zoom, moved: 99 }; return; }
     drag = { x: e.clientX, y: e.clientY, az: want.az, el: want.el, moved: 0, touch: e.pointerType !== 'mouse' };
@@ -351,7 +368,7 @@ export async function startCafe({ concepts, courses, pinLabels }) {
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
       if (drag.moved > 6 && introT >= INTRO_END) {
-        want.az = clamp(drag.az - dx * 0.005, THREE.MathUtils.degToRad(8), THREE.MathUtils.degToRad(82));
+        want.az = clamp(drag.az - dx * 0.005, AZ_MIN, AZ_MAX);
         if (!drag.touch) want.el = clamp(drag.el + dy * 0.004, THREE.MathUtils.degToRad(20), THREE.MathUtils.degToRad(68));
         canvas.style.cursor = 'grabbing';
       }
@@ -379,6 +396,11 @@ export async function startCafe({ concepts, courses, pinLabels }) {
     }
   });
   canvas.addEventListener('pointerleave', () => setHover(null));
+  // a touch the browser takes over (to scroll the page) must not linger and turn the next drag into a pinch
+  addEventListener('pointercancel', (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0) drag = null;
+  });
   canvas.addEventListener('wheel', (e) => {
     if (!e.ctrlKey) return; // trackpad pinch; plain scrolling still scrolls the page
     e.preventDefault();
@@ -402,9 +424,9 @@ export async function startCafe({ concepts, courses, pinLabels }) {
     const a = b.dataset.cam;
     if (a === 'in') want.zoom = clamp(want.zoom * 0.8, 0.35, 1.15);
     if (a === 'out') want.zoom = clamp(want.zoom / 0.8, 0.35, 1.15);
-    if (a === 'left') want.az = clamp(want.az + 0.3, THREE.MathUtils.degToRad(8), THREE.MathUtils.degToRad(82));
-    if (a === 'right') want.az = clamp(want.az - 0.3, THREE.MathUtils.degToRad(8), THREE.MathUtils.degToRad(82));
-    if (a === 'reset') Object.assign(want, home());
+    if (a === 'left') want.az = clamp(want.az + 0.3, AZ_MIN, AZ_MAX);
+    if (a === 'right') want.az = clamp(want.az - 0.3, AZ_MIN, AZ_MAX);
+    if (a === 'reset') { Object.assign(want, home()); rest.copy(center); }
     if (a === 'replay') { introT = 0; you.visible = false; you.position.set(1.6, 0, 11.3); closeCard(); stage.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); }
   });
   addEventListener('keydown', (e) => {
@@ -508,14 +530,17 @@ export async function startCafe({ concepts, courses, pinLabels }) {
     D.alarmLed.emissiveIntensity = Math.sin(t * 2.2) > 0.7 ? 2 : 0.3;
 
     // camera
-    const k = reduce ? 1 : 1 - Math.exp(-dt * 6);
+    const k = reduce ? 1 : 1 - Math.exp(-Math.min(raw, 0.1) * 7);
     view.az += (want.az - view.az) * k;
     view.el += (want.el - view.el) * k;
     view.zoom += (want.zoom - view.zoom) * k;
     view.fit = want.fit;
-    const follow = THREE.MathUtils.smoothstep(1 - view.zoom, 0.05, 0.55);
-    tmp.set(you.position.x, 0.6, you.position.z);
-    const aim = focus ? focus.clone() : center.clone().lerp(tmp, follow);
+    // the view stays where you leave it; zoomed in, it keeps your visitor in shot while they walk
+    if (moving && view.zoom < 0.75) {
+      tmp.set(you.position.x, 0.6, you.position.z);
+      rest.lerp(tmp, 1 - Math.exp(-Math.min(raw, 0.1) * 2.5));
+    }
+    const aim = focus ? focus.clone() : rest.clone();
     if (shiftPx) {
       // keep what we're looking at clear of the panel: slide the view so it sits right of centre
       const h = stage.clientHeight || 1;
@@ -523,7 +548,7 @@ export async function startCafe({ concepts, courses, pinLabels }) {
       aim.x -= Math.cos(view.az) * shiftPx * wpp;
       aim.z += Math.sin(view.az) * shiftPx * wpp;
     }
-    target.lerp(aim, reduce ? 1 : 1 - Math.exp(-dt * 3));
+    target.lerp(aim, reduce ? 1 : 1 - Math.exp(-Math.min(raw, 0.1) * 4));
     if (inIntro) introPose(introT, pose);
     else { orbitPose(view, target, pose); pose.fov = 24; }
     camera.position.copy(pose.pos);

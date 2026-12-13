@@ -5,10 +5,10 @@ import '@fontsource/cormorant-garamond/latin-500-italic.css';
 import '@fontsource/cormorant-garamond/latin-600-italic.css';
 import '@fontsource-variable/inter/wght.css';
 import '../styles/diner.css';
-import { concepts, courses, pinLabels } from '../data/concepts.js';
+import { concepts, courses, pinLabels, meanings } from '../data/concepts.js';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const data = { concepts, courses, pinLabels };
+const data = { concepts, courses, pinLabels, meanings };
 const numbered = courses.map((co) => ({ ...co, items: concepts.filter((c) => c.course === co.id) }));
 const title = 'The System Diner · system design, explained by a café';
 const desc = 'Walk into a small café whose kitchen is a working systems diagram. The waiter is a load balancer, the ticket rail is a queue, the pantry is the database.';
@@ -26,7 +26,6 @@ const desc = 'Walk into a small café whose kitchen is a working systems diagram
     <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
     <script is:inline>
       document.documentElement.classList.add('js');
-      if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.time = 'night';
     </script>
   </head>
   <body>
@@ -42,6 +41,7 @@ const desc = 'Walk into a small café whose kitchen is a working systems diagram
           <button type="button" role="radio" aria-checked="false" data-view="cloud">Cloud</button>
         </div>
         <button type="button" class="icon-btn" id="time-btn" aria-label="Switch to night"><span class="sun" aria-hidden="true"></span></button>
+        <button type="button" class="menu-btn" data-menu="open" aria-controls="menu" aria-expanded="false"><span class="menu-ico" aria-hidden="true"><i></i><i></i><i></i></span>Menu</button>
       </div>
     </header>
 
@@ -73,6 +73,7 @@ const desc = 'Walk into a small café whose kitchen is a working systems diagram
 
       <section class="menu" id="menu" aria-labelledby="menu-title">
         <div class="menu-head">
+          <button type="button" class="menu-close js-only" data-menu="close" aria-label="Close the menu">×</button>
           <p class="menu-eyebrow">The menu</p>
           <h2 id="menu-title">Every dish is a system design idea</h2>
           <p class="menu-sub">{concepts.length} of them, from the basics to keeping it running. Open any dish to read it.</p>
@@ -92,9 +93,10 @@ const desc = 'Walk into a small café whose kitchen is a working systems diagram
                         <span class="cloud">{c.cloud}</span>
                       </summary>
                       <div class="dish-body">
+                        {meanings[c.id] && <p class="means"><span>What it means</span>{meanings[c.id]}</p>}
                         <p><span>In the kitchen</span>{c.k}</p>
                         <p><span>In the cloud</span>{c.c}</p>
-                        <p><span>You’ll meet it as</span>{c.seen}</p>
+                        <p><span>Where you’ll see it</span>{c.seen}</p>
                         {c.note && <p class="note"><span>Where I’ve seen it</span>{c.note}</p>}
                         {c.spot && <button type="button" class="show-me js-only" data-show={c.id}>Show me in the café</button>}
                       </div>
@@ -116,6 +118,25 @@ const desc = 'Walk into a small café whose kitchen is a working systems diagram
     <script type="application/json" id="cafe-data" set:html={JSON.stringify(data)} />
     <script>
       import { startCafe } from '../three/cafe3d.js';
+
+      // the menu opens over the café
+      const menu = document.getElementById('menu');
+      const menuBtn = document.querySelector('[data-menu="open"]');
+      let back = null;
+      function setMenu(open) {
+        menu.classList.toggle('open', open);
+        menuBtn.setAttribute('aria-expanded', String(open));
+        document.documentElement.classList.toggle('menu-open', open);
+        if (open) { back = document.activeElement; menu.scrollTop = 0; menu.querySelector('.menu-close').focus({ preventScroll: true }); }
+        else if (back) back.focus({ preventScroll: true });
+      }
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-menu]');
+        if (b) return setMenu(b.dataset.menu === 'open');
+        if (menu.classList.contains('open') && (e.target === menu || e.target.closest('[data-show]'))) setMenu(false);
+      });
+      addEventListener('keydown', (e) => { if (e.key === 'Escape' && menu.classList.contains('open')) { e.stopImmediatePropagation(); setMenu(false); } }, true);
+      document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefault(); setMenu(true); });
       import { startService } from '../three/service.js';
       const data = JSON.parse(document.getElementById('cafe-data').textContent);
       startCafe(data).then((cafe) => { try { startService(cafe); } catch (e) { console.error(e); } }).catch((e) => {

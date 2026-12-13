@@ -52,8 +52,10 @@ export function person({ body = C.navy, skin = C.skin[0], hair = C.navyDeep, h =
     a.position.set(0, torso.position.y - 0.04, 0.15 * k);
     g.add(a);
   }
+  const arms = [];
   for (const s of [-1, 1]) {
     const arm = shadowy(new THREE.Mesh(new THREE.CapsuleGeometry(0.055 * k, 0.36 * k, 3, 8), mat(body)));
+    arms.push(arm);
     arm.position.set(s * 0.24 * k, torso.position.y - 0.02, 0);
     arm.rotation.z = s * 0.12;
     if (tray && s === 1) { arm.rotation.x = -1.3; arm.position.z = 0.14; arm.position.y += 0.08; }
@@ -75,6 +77,7 @@ export function person({ body = C.navy, skin = C.skin[0], hair = C.navyDeep, h =
     g.add(at(cyl(0.05, 0.04, 0.09, C.paper, 12), 0.3, torso.position.y + 0.2, 0.36));
   }
   g.userData.headY = headY;
+  g.userData.arms = arms;
   return g;
 }
 
