@@ -46,7 +46,15 @@ const desc = 'Walk into a small café whose kitchen is a working systems diagram
     </header>
 
     <main>
-      <section class="stage js-only" id="stage" data-view="kitchen" aria-label="The café. Tap the floor to walk, tap anything to read about it.">
+      <div class="cafe js-only">
+      <nav class="modes" aria-label="What to watch">
+        <button type="button" data-mode="explore" aria-pressed="true">Look around</button>
+        <button type="button" data-mode="order" aria-pressed="false">Place an order</button>
+        <button type="button" data-mode="rush" aria-pressed="false">Rush hour</button>
+        <button type="button" data-mode="firewall" aria-pressed="false">The bouncer</button>
+        <button type="button" data-mode="breaker" aria-pressed="false">The breaker</button>
+      </nav>
+      <section class="stage" id="stage" data-view="kitchen" data-mode="explore" aria-label="The café. Tap the floor to walk, tap anything to read about it.">
         <canvas id="cafe-canvas"></canvas>
         <div class="labels" id="labels"></div>
         <div class="card" id="card" role="dialog" aria-live="polite" hidden></div>
@@ -60,6 +68,8 @@ const desc = 'Walk into a small café whose kitchen is a working systems diagram
         </div>
         <p class="howto"><span>Drag to turn</span><span>Tap the floor to walk</span><span>Tap anything to read it</span></p>
       </section>
+      <aside class="sim" id="sim" aria-live="polite" hidden></aside>
+      </div>
 
       <section class="menu" id="menu" aria-labelledby="menu-title">
         <div class="menu-head">
@@ -106,8 +116,9 @@ const desc = 'Walk into a small café whose kitchen is a working systems diagram
     <script type="application/json" id="cafe-data" set:html={JSON.stringify(data)} />
     <script>
       import { startCafe } from '../three/cafe3d.js';
+      import { startService } from '../three/service.js';
       const data = JSON.parse(document.getElementById('cafe-data').textContent);
-      startCafe(data).catch((e) => {
+      startCafe(data).then((cafe) => { try { startService(cafe); } catch (e) { console.error(e); } }).catch((e) => {
         console.error(e);
         document.documentElement.classList.add('no-webgl');
       });

@@ -437,6 +437,11 @@ export async function startCafe({ concepts, courses, pinLabels }) {
   const round = [[9.2, 8.2], [7.4, 8.9], [10.2, 7.4], [12.6, 10.2], [14.2, 8.0], [10.8, 7.3]];
   let wi = 0, wait = 0;
 
+  // ───────── hooks for the simulations (service.js)
+  let focus = null;
+  let shiftPx = 0;
+  const frameFns = [];
+
   // ───────── frame loop
   const pose = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 24 };
   const tmp = new THREE.Vector3();
@@ -510,13 +515,22 @@ export async function startCafe({ concepts, courses, pinLabels }) {
     view.fit = want.fit;
     const follow = THREE.MathUtils.smoothstep(1 - view.zoom, 0.05, 0.55);
     tmp.set(you.position.x, 0.6, you.position.z);
-    target.lerp(center.clone().lerp(tmp, follow), reduce ? 1 : 1 - Math.exp(-dt * 3));
+    const aim = focus ? focus.clone() : center.clone().lerp(tmp, follow);
+    if (shiftPx) {
+      // keep what we're looking at clear of the panel: slide the view so it sits right of centre
+      const h = stage.clientHeight || 1;
+      const wpp = (2 * view.fit * view.zoom * Math.tan(THREE.MathUtils.degToRad(12))) / h;
+      aim.x -= Math.cos(view.az) * shiftPx * wpp;
+      aim.z += Math.sin(view.az) * shiftPx * wpp;
+    }
+    target.lerp(aim, reduce ? 1 : 1 - Math.exp(-dt * 3));
     if (inIntro) introPose(introT, pose);
     else { orbitPose(view, target, pose); pose.fov = 24; }
     camera.position.copy(pose.pos);
     camera.lookAt(pose.look);
     if (Math.abs(camera.fov - pose.fov) > 0.01) { camera.fov = pose.fov; camera.updateProjectionMatrix(); }
 
+    for (const fn of frameFns) fn(Math.min(0.25, raw), t, inIntro);
     renderer.render(scene, camera);
     placeLabels();
     requestAnimationFrame(frame);
@@ -524,6 +538,20 @@ export async function startCafe({ concepts, courses, pinLabels }) {
   requestAnimationFrame(frame);
   document.documentElement.classList.add('cafe-ready');
 
-  // hooks for the order and rush-hour simulations (next step)
-  return { D, openCard };
+  return {
+    scene, D, stage, layer, reduce, isPhone, byId, label, openCard, closeCard,
+    toScreen: (p) => toScreen(p),
+    onFrame: (fn) => frameFns.push(fn),
+    get introDone() { return introT >= INTRO_END; },
+    // point the camera at something (or null to let it go), optionally from a new angle
+    aim(p, opts = {}) {
+      focus = p ? p.clone() : null;
+      if (opts.zoom != null) want.zoom = opts.zoom;
+      if (opts.el != null) want.el = THREE.MathUtils.degToRad(opts.el);
+      if (opts.az != null) want.az = THREE.MathUtils.degToRad(opts.az);
+    },
+    home() { focus = null; Object.assign(want, home()); },
+    shift(px) { shiftPx = px; },
+    mark(id) { Object.values(pins).forEach((p) => p.classList.toggle('on', p.dataset.id === id)); },
+  };
 }

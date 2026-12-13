@@ -1,11 +1,12 @@
 # The System Diner
 
-A small Irani café whose kitchen is a working systems diagram. The waiter is a load balancer,
-the ticket rail is a message queue, the pantry is the database. Tap anything to see it
-"In the kitchen" and "In the cloud", place an order and follow it end to end, or start rush hour
-and watch the kitchen autoscale.
+A small 3D café whose kitchen is a working systems diagram. The waiter is a load balancer,
+the ticket rail is a message queue, the pantry is the database. Walk in from the street, look
+around from above, and tap anything to read it "In the kitchen" and "In the cloud". Then watch it work:
+place an order and follow its ticket end to end, start rush hour and watch the kitchen autoscale,
+switch off the bouncer's rules (firewall, rate limiting), or break the dosa burner (circuit breaker).
 
-![The café on desktop](docs/screenshots/desktop-waiter.png)
+![The café on desktop](docs/screenshots/desktop-cafe.png)
 
 ## Run it
 
@@ -20,12 +21,12 @@ npm run build    # static files in dist/system-cafe/
 | What | File |
 |---|---|
 | Every kitchen → cloud match, the order route, the dishes | `src/data/concepts.js` |
-| The café drawing (isometric SVG, built in code) | `src/lib/scene.js` |
-| Colours: day (Irani café) and dark mode (Night service) | `src/lib/themes.js` |
-| The page | `src/pages/index.astro` |
-| Behaviour: cards, order, rush hour, tilt | `src/scripts/cafe.js` |
-| Styles | `src/styles/cafe.css` |
-| The three mood mockups (`node mockups/build.mjs`) | `mockups/` |
+| The café in 3D: walls, kitchen, people, every clickable thing | `src/three/diorama.js` |
+| Camera, walk-in, walking, hover labels, menu cards | `src/three/cafe3d.js` |
+| Place an order, Rush hour, The bouncer, The breaker | `src/three/service.js` |
+| People and shared shapes, colours | `src/three/world.js`, `src/three/palette.js` |
+| The page and the printed menu | `src/pages/index.astro` |
+| Styles | `src/styles/diner.css` |
 
 ### Adding your own line ("where I've seen it at work")
 
@@ -49,7 +50,7 @@ Static sites on Render don't sleep, so the café loads instantly even on the fre
 
 ## Built to be light
 
-- No images and no runtime libraries: the café is SVG generated at build time.
-- About 38 KB gzipped of HTML for both palettes and the whole menu, plus 5 KB of script and the three font families.
-- Works without JavaScript: the chalkboard menu explains every concept.
-- Honours reduced motion (no tilt, no animation) and dark mode.
+- One page. The 3D (three.js) is about 140 KB gzipped and loads only on this site, never on the portfolio.
+- No images: the café, its signs and its people are built in code.
+- Works without JavaScript or WebGL: the printed menu explains every concept.
+- Honours reduced motion (no walk-in, no animation) and day or night from the device.
