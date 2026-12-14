@@ -111,7 +111,7 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
   const center = new THREE.Vector3(8.2, 0.6, 7.2);
   // a phone is tall, so it looks along the room's long side from higher up
   const home = () => (isPhone()
-    ? { az: THREE.MathUtils.degToRad(68), el: THREE.MathUtils.degToRad(44), zoom: 0.9 }
+    ? { az: THREE.MathUtils.degToRad(68), el: THREE.MathUtils.degToRad(44), zoom: 0.74 }
     : { az: THREE.MathUtils.degToRad(42), el: THREE.MathUtils.degToRad(36), zoom: 0.88 });
   const view = { ...home(), fit: 60 };
   const AZ_MIN = THREE.MathUtils.degToRad(2), AZ_MAX = THREE.MathUtils.degToRad(88);
@@ -335,7 +335,9 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
     ray.setFromCamera(ndc, camera);
   }
   function pickThing() {
-    const h = ray.intersectObjects(D.clickables, true).find((x) => x.object.visible);
+    // skip anything hidden, or inside something hidden (an extra cook who hasn't arrived yet)
+    const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+    const h = ray.intersectObjects(D.clickables, true).find((x) => shown(x.object));
     if (!h) return null;
     let o = h.object;
     while (o && !o.userData.concept) o = o.parent;

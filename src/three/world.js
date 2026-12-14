@@ -35,6 +35,8 @@ function sphere(r, color, o = {}) {
 }
 
 // a person: a capsule body, a round head, short arms. Slight facets keep them crisp.
+const hitMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+
 export function person({ body = C.navy, skin = C.skin[0], hair = C.navyDeep, h = 1.68, seated = false, apron, hat, tray } = {}) {
   const g = new THREE.Group();
   const k = h / 1.68;
@@ -78,6 +80,11 @@ export function person({ body = C.navy, skin = C.skin[0], hair = C.navyDeep, h =
   }
   g.userData.headY = headY;
   g.userData.arms = arms;
+  // an invisible, slightly wider shape so a person is easy to tap
+  const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.36 * k, 0.36 * k, headY + 0.3 * k, 10), hitMat);
+  hit.position.y = (headY + 0.3 * k) / 2;
+  hit.userData.hit = true;
+  g.add(hit);
   return g;
 }
 

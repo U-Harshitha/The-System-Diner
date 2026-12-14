@@ -26,6 +26,13 @@ const desc = 'Walk into a small café whose kitchen is a working systems diagram
     <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
     <script is:inline>
       document.documentElement.classList.add('js');
+      // the café fills everything under the header, however tall the header ends up
+      addEventListener('DOMContentLoaded', () => {
+        const bar = document.querySelector('.bar');
+        const set = () => document.documentElement.style.setProperty('--bar', `${bar.offsetHeight}px`);
+        set();
+        new ResizeObserver(set).observe(bar);
+      });
     </script>
   </head>
   <body>

@@ -54,14 +54,25 @@ export function startService(cafe) {
   };
   function walk(obj, path, speed = 1.7) {
     const my = run;
+    for (const a of actors) if (a.obj === obj) { actors.delete(a); a.res(false); } // a new path replaces the old one
     return new Promise((res) => actors.add({ obj, path: path.map(([x, z]) => V(x, 0, z)), speed, res, my }));
+  }
+  // things that fly across the kitchen: tickets to cooks, plates to tables
+  const tweens = new Set();
+  function fly(obj, a, b, ms) {
+    const my = run;
+    obj.position.copy(a);
+    return new Promise((res) => tweens.add({ obj, a: a.clone(), b: b.clone(), t: 0, dur: (reduce ? 120 : ms) / 1000, res, my }));
   }
   const extras = new Set(); // meshes a simulation added, removed when it ends
   function add(obj) { scene.add(obj); extras.add(obj); return obj; }
+  // people the simulations bring in can be tapped too
+  function tapAs(obj, id) { obj.userData.concept = id; D.clickables.push(obj); return obj; }
   function clearExtras() {
-    for (const o of extras) scene.remove(o);
+    for (const o of extras) { scene.remove(o); const i = D.clickables.indexOf(o); if (i >= 0) D.clickables.splice(i, 1); }
     extras.clear();
     actors.clear();
+    tweens.clear();
     for (const b of bubbles) b.el.remove();
     bubbles.clear();
   }
@@ -173,11 +184,11 @@ export function startService(cafe) {
       timer = setTimeout(() => { if (my === run && autoplay) fn(); }, ms);
     }
     function plan() {
-      if (!dish) return later(2200, () => pick(dishes[served % dishes.length].id));
+      if (!dish) return later(3200, () => pick(dishes[served % dishes.length].id));
       const r = route();
-      if (r[i].spot === 'prep' && branch === null) return later(3800, () => { branch = served % 2 ? 'hit' : 'miss'; go(i); });
-      if (i === r.length - 1) return later(5200, again);
-      later(4400, () => go(i + 1));
+      if (r[i].spot === 'prep' && branch === null) return later(6000, () => { branch = served % 2 ? 'hit' : 'miss'; go(i); });
+      if (i === r.length - 1) return later(7500, again);
+      later(6500, () => go(i + 1));
     }
     function pick(id) { dish = dishes.find((x) => x.id === id); food.material.color.set(foodColour[dish.id]); go(0); }
     function again() { served++; dish = null; branch = null; i = 0; no++; ticket.visible = false; cafe.mark(null); cafe.aim(V(8, 0.6, 7), { zoom: 0.9 }); render(); }
@@ -253,103 +264,192 @@ export function startService(cafe) {
   extra2.visible = false;
   scene.add(extra2);
   cooksHome.push(extra2);
-  const COOK = 0.85; // tickets a cook finishes each second
+  const COOK_TIME = 3.2; // seconds a cook takes for one ticket
+  const stationOf = (x) => ['dosa station', 'grill', 'coffee bar', 'dessert counter'][clamp(Math.round((x - 3.85) / 3), 0, 3)];
+  // places customers can stand at a table, and the line outside when they're all taken
+  const tablePlaces = [];
+  for (const [tx, tz] of [[7.2, 10.4], [11.6, 11.8], [15, 9.4]]) {
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2 + 0.4;
+      const x = tx + Math.cos(a) * 1.55, z = tz + Math.sin(a) * 1.55;
+      if (x > 0.8 && x < 17.3 && z > 7.2 && z < 13.4) tablePlaces.push({ x, z, tx, tz, who: null });
+    }
+  }
+  const lineSpots = Array.from({ length: 7 }, (_, k) => [-0.8, 9.7 - k * 0.72]);
+
   function rushMode() {
     const my = run;
-    const fresh = () => ({ t: 0, queue: 3, cooks: 3, coolDown: 0, idle: 0, phase: 'ready', log: '' });
+    const fresh = () => ({ t: 0, cooks: 3, coolDown: 0, idle: 0, phase: 'ready', log: '', served: 0, rest: 0, spawn: 0, assign: 0, orders: 0 });
     let st = fresh();
-    const spots = [[8.4, 2.6], [11.4, 2.6]];
-    const extraCooks = [D.extraCook, extra2];
-    cafe.aim(V(8.4, 0.6, 6.6), { zoom: cafe.isPhone() ? 0.95 : 0.9, el: 52 });
+    let started = false;
+    const rail = []; // tickets waiting, oldest first
+    const line = []; // people waiting outside
+    const team = () => [...D.cooks, ...[D.extraCook, extra2].filter((c) => c.visible && c.userData.ready)];
+    const extraSpots = [[5.4, 2.35], [11.4, 2.35]];
+    cafe.aim(V(7.5, 0.6, 7.6), { zoom: cafe.isPhone() ? 0.82 : 1.08, el: 50 });
+    tablePlaces.forEach((p) => (p.who = null));
+    D.cooks.forEach((c) => (c.userData.cooking = false));
 
-    // a line of hungry people outside, as long as the queue
-    const crowd = [];
-    for (let k = 0; k < 7; k++) {
-      const p = add(person({ body: [C.rose, C.honey, C.burgundy, C.navySoft, C.leaf][k % 5], skin: C.skin[k % 5], hair: C.navyDeep }));
-      p.position.set(-0.75, 0, 9.7 - k * 0.72);
-      p.rotation.y = Math.PI;
-      p.visible = false;
-      crowd.push(p);
+    function arrivalGap(t) {
+      if (t < 4) return 2.6; // a normal lunch
+      if (t < 42) return 0.78; // the rush
+      return 3.2;
+    }
+    function newCustomer() {
+      if (line.length >= lineSpots.length) return; // the line is too long, so they go elsewhere
+      const k = (st.served + line.length + rail.length) % 5;
+      const p = tapAs(add(person({ body: [C.rose, C.honey, C.leaf, C.navySoft, C.burgundy][k], skin: C.skin[(k * 3) % 5], hair: C.navyDeep })), 'customer');
+      p.position.set(-5.4, 0, 13.8);
+      line.push(p);
+      walk(p, [[-2.4, 12.4], lineSpots[line.length - 1]], 2.4).then((ok) => { if (ok) p.rotation.y = Math.PI; });
+      // they order as they arrive at the door: the ticket goes on the rail
+      setTimeout(() => {
+        if (my !== run || !p.parent) return;
+        bubble(p, ['One dosa, please', 'A coffee, please', 'Brownie, please'][st.orders++ % 3], '', 1300);
+        rail.push({ who: p });
+      }, reduce ? 100 : 2200);
+    }
+    // the first person in line takes a free place, sits down and orders
+    function seatFromLine() {
+      const place = tablePlaces.find((x) => !x.who);
+      if (!place || !line.length) return;
+      const p = line.shift();
+      place.who = p;
+      line.forEach((q, k) => walk(q, [lineSpots[k]], 2.0));
+      walk(p, [[-1.2, 11.3], [0.8, 11.3], [2.4, 10.9], [5.6, 11.9], [place.x, place.z]], 2.4).then((ok) => {
+        if (!ok || my !== run) return;
+        p.rotation.y = Math.atan2(place.tx - place.x, place.tz - place.z);
+        p.userData.seated = true;
+      });
+    }
+    // served: eat at the table, or take it away if still waiting outside
+    function leave(p) {
+      const place = tablePlaces.find((x) => x.who === p);
+      const gone = () => { if (my === run) { scene.remove(p); extras.delete(p); } };
+      if (!place) {
+        const k = line.indexOf(p);
+        if (k >= 0) { line.splice(k, 1); line.forEach((q, j) => walk(q, [lineSpots[j]], 2.0)); }
+        bubble(p, 'Takeaway, thanks!', 'ok', 1200);
+        walk(p, [[-2.4, 12.4], [-5.4, 13.8]], 2.4).then(gone);
+        return;
+      }
+      setTimeout(() => {
+        if (my !== run) return;
+        place.who = null;
+        walk(p, [[5.6, 11.9], [2.4, 10.9], [0.8, 11.3], [-1.2, 11.3], [-5.4, 13.8]], 2.4).then(gone);
+      }, reduce ? 200 : 3000);
+    }
+    // the head chef takes the oldest ticket off the rail and hands it to a cook who's free
+    function distribute() {
+      const cook = team().find((c) => !c.userData.cooking && ![...actors].some((a) => a.obj === c));
+      if (!cook || !rail.length) return false;
+      const tk = rail.shift();
+      cook.userData.cooking = true;
+      head.point = 1.2;
+      head.obj.rotation.y = Math.atan2(cook.position.x - head.obj.position.x, cook.position.z - head.obj.position.z);
+      bubble(head.obj, `Ticket → ${stationOf(cook.position.x)}`, '', 1100);
+      const slipM = add(rbox(0.32, 0.42, 0.02, C.paper, { r: 0.006 }));
+      fly(slipM, V(head.obj.position.x - 0.6, 2.0, 5.6), V(cook.position.x, 1.6, cook.position.z + 0.3), 700).then(() => {
+        scene.remove(slipM); extras.delete(slipM);
+        setTimeout(() => {
+          if (my !== run) return;
+          cook.userData.cooking = false;
+          const plateM = add(new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.2, 0.06, 20), new THREE.MeshStandardMaterial({ color: C.paper })));
+          plateM.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.07, 18), new THREE.MeshStandardMaterial({ color: C.honey })), 0, 0.05, 0));
+          const who = tk.who;
+          fly(plateM, V(cook.position.x, 1.3, cook.position.z + 0.4), V(cook.position.x, 1.3, 5.85), 600)
+            .then(() => fly(plateM, V(cook.position.x, 1.3, 5.85), V(who.position.x, 1.25, who.position.z), 1100))
+            .then(() => {
+              scene.remove(plateM); extras.delete(plateM);
+              if (my !== run) return;
+              st.served++;
+              if (who.userData.seated) bubble(who, 'Thank you!', 'ok', 1200);
+              leave(who);
+            });
+        }, (reduce ? 0.3 : COOK_TIME * (0.85 + Math.random() * 0.3)) * 1000);
+      });
+      return true;
     }
 
-    function arrivalRate(t) {
-      if (t < 3) return 1.6;
-      if (t < 30) return 3.4; // lunch
-      return 1.2;
-    }
     function render() {
-      const wait = st.queue / (st.cooks * COOK);
+      const waitS = Math.round((rail.length * COOK_TIME) / st.cooks);
       patch(panel, `
         <p class="sim-kicker">Rush hour · Autoscaling</p>
         ${autoRow()}
-        <h2 class="sim-title">${esc({ ready: 'Lunch is about to hit', rush: 'Orders are coming in faster', scale: 'The head chef calls in a cook', drain: 'The queue is draining', calm: 'Lunch is over', done: 'Back to normal' }[st.phase])}</h2>
+        <h2 class="sim-title">${esc({ ready: 'A normal lunchtime', rush: 'Here comes the lunch rush', scale: 'The head chef calls in a cook', drain: 'The tickets are clearing', calm: 'The rush is over', done: 'Back to normal' }[st.phase])}</h2>
         <p class="sim-text">${esc(st.log)}</p>
         <div class="stats">
-          <div><b>${Math.round(st.queue)}</b><span>on the rail</span></div>
-          <div><b>${wait < 1 ? '<1' : Math.round(wait)}s</b><span>wait for food</span></div>
-          <div><b>${st.cooks}</b><span>cooks on</span></div>
+          <div><b>${rail.length}</b><span>tickets waiting</span></div>
+          <div class="${line.length > 2 ? 'bad' : ''}"><b>${line.length}</b><span>in line outside</span></div>
+          <div><b>${st.cooks}</b><span>cooks</span></div>
         </div>
-        <div class="rail-meter" aria-hidden="true">${Array.from({ length: 24 }, (_, k) => `<i class="${k < Math.round(st.queue) ? (k >= 8 ? 'hot' : 'on') : ''}"></i>`).join('')}</div>
+        <div class="rail-meter" aria-hidden="true">${Array.from({ length: 24 }, (_, k) => `<i class="${k < rail.length ? (k >= 8 ? 'hot' : 'on') : ''}"></i>`).join('')}</div>
         <p class="meter-key"><span>Call a cook at 8</span></p>
+        <p class="sim-note">Food takes about ${waitS < 1 ? 'no' : waitS} second${waitS === 1 ? '' : 's'} of waiting · ${st.served} served</p>
         <div class="sim-row">
-          <button type="button" class="sim-btn" data-rush="go">${st.phase === 'ready' ? 'Start the rush' : 'Run it again'}</button>
+          <button type="button" class="sim-btn" data-rush="go">${started ? 'Start again' : 'Start the rush'}</button>
           <button type="button" class="sim-link" data-read="rush">Read about autoscaling</button>
         </div>`);
     }
-    st.log = 'Three cooks keep up on a normal day. Lunch starts in a moment: watch the ticket rail.';
+    st.log = 'Customers come in, find a table and order. Each order becomes a ticket on the rail, and the head chef hands each ticket to a free cook.';
     render();
-    setTimeout(() => { if (my === run && !started && autoplay) runRush(); }, reduce ? 300 : 2200);
+    setTimeout(() => { if (my === run && !started && autoplay) runRush(); }, reduce ? 300 : 2500);
     panel.onclick = (e) => {
       const b = e.target.closest('button'); const d = { ...b?.dataset };
       if (d.auto) { autoplay = !autoplay; if (autoplay && !started) runRush(); render(); return; }
-      if (d.rush) runRush();
+      if (d.rush) setMode('rush');
       if (d.read) cafe.openCard(d.read, true);
     };
+    function runRush() { started = true; st.phase = 'ready'; render(); }
 
-    let last = 0;
-    let started = false;
-    function runRush() {
-      st = fresh();
-      actors.clear();
-      for (const c of extraCooks) c.visible = false;
-      started = true; st.phase = 'rush'; st.log = 'Customers keep arriving. Tickets clip on to the rail faster than three cooks can clear them.'; render(); }
+    let tick = 0;
     rushTick = (dt) => {
       if (my !== run || !started || !autoplay) return;
       st.t += dt;
-      if (st.phase === 'done') { st.rest = (st.rest || 0) + dt; if (st.rest > 7) return runRush(); }
-      st.queue = Math.max(0, st.queue + (arrivalRate(st.t) - st.cooks * COOK) * dt);
+      st.spawn -= dt;
+      if (st.spawn <= 0) { newCustomer(); st.spawn = arrivalGap(st.t) * (0.7 + Math.random() * 0.6); }
+      seatFromLine();
+      st.assign -= dt;
+      if (st.assign <= 0 && distribute()) st.assign = 0.6;
+      if (st.phase === 'ready' && st.t > 4) { st.phase = 'rush'; st.log = 'Lunch! People arrive faster than three cooks can feed them. Tickets pile up on the rail, the tables fill, and a line forms outside.'; }
+      // autoscaling: more than 8 tickets waiting, and the last new cook has had time to help
       st.coolDown -= dt;
-      if (st.queue > 8 && st.coolDown <= 0 && st.cooks < 5) {
-        const c = extraCooks[st.cooks - 3];
-        const [x, z] = spots[st.cooks - 3];
+      if (rail.length > 8 && st.coolDown <= 0 && st.cooks < 5) {
+        const c = [D.extraCook, extra2][st.cooks - 3];
+        const [x, z] = extraSpots[st.cooks - 3];
         c.visible = true;
+        c.userData.ready = false;
+        c.userData.cooking = false;
         c.position.set(17.2, 0, 2.7);
-        walk(c, [[15.4, 2.7], [x, z]], 2.2).then(() => { c.rotation.y = Math.PI; });
+        bubble(head.obj, 'We need another cook!', 'no', 1600);
+        head.point = 1.6;
+        walk(c, [[15.4, 2.7], [x, z]], 2.4).then(() => { c.rotation.y = Math.PI; c.userData.ready = true; });
         st.cooks++;
-        st.coolDown = 6;
+        st.coolDown = 9;
         st.phase = 'scale';
         st.log = st.cooks === 4
-          ? 'More than 8 tickets on the rail, so the head chef calls in a cook. In the cloud, a new server starts when the load crosses a line.'
-          : 'Still more than 8. Another cook comes in. Scaling happens in steps, with a pause to see if the last step was enough.';
+          ? 'More than 8 tickets are waiting, so the head chef calls in another cook. In the cloud this is autoscaling: when it gets busy, another server starts up.'
+          : 'Still too many tickets. Another cook comes in. Help is added a step at a time, with a pause to see if it was enough.';
       }
-      if (st.phase === 'scale' && st.coolDown < 3.5 && st.queue < 8) { st.phase = 'drain'; st.log = 'With more hands, tickets leave the rail faster than they arrive.'; }
-      if (st.t > 30 && st.phase !== 'calm' && st.phase !== 'done') { st.phase = 'calm'; st.log = 'The lunch crowd thins out.'; }
-      if (st.queue < 0.5 && st.t > 30) {
+      if (st.phase === 'scale' && st.coolDown < 5 && rail.length < 6) { st.phase = 'drain'; st.log = 'With more cooks, tickets leave the rail faster than they arrive. The line outside gets shorter.'; }
+      if (st.t > 42 && !['calm', 'done'].includes(st.phase)) { st.phase = 'calm'; st.log = 'The lunch crowd thins out.'; }
+      if (st.t > 42 && !rail.length && !line.length) {
         st.idle += dt;
-        if (st.idle > 2.5 && st.cooks > 3) {
+        if (st.idle > 3 && st.cooks > 3) {
           st.idle = 0;
           st.cooks--;
-          const c = extraCooks[st.cooks - 3];
-          walk(c, [[15.4, 2.7], [17.2, 2.7]], 2.2).then(() => (c.visible = false));
+          const c = [D.extraCook, extra2][st.cooks - 3];
+          c.userData.ready = false;
+          bubble(head.obj, 'Thanks, you can go home', 'ok', 1500);
+          walk(c, [[15.4, 2.7], [17.2, 2.7]], 2.4).then(() => (c.visible = false));
           st.phase = st.cooks === 3 ? 'done' : 'calm';
-          st.log = st.cooks === 3 ? 'The extra cooks go home. That’s scaling in: you only pay for servers while you need them.' : 'Quiet again, so one extra cook clocks off.';
+          st.log = st.cooks === 3 ? 'The extra cooks go home. Fewer servers when it’s quiet means a smaller bill. That’s scaling back down.' : 'Quieter now, so one extra cook goes home.';
         }
       }
-      D.tickets.forEach((tk, k) => (tk.visible = k < Math.round(st.queue)));
-      const outside = clamp(Math.round((st.queue - 4) / 2), 0, crowd.length);
-      crowd.forEach((p, k) => (p.visible = k < outside));
-      last += dt;
-      if (last > 0.25) { last = 0; render(); }
+      if (st.phase === 'done' && !tablePlaces.some((p) => p.who)) { st.rest += dt; if (st.rest > 6) return setMode('rush'); }
+      D.tickets.forEach((tk, k) => (tk.visible = k < rail.length));
+      tick += dt;
+      if (tick > 0.3) { tick = 0; render(); }
     };
   }
   let rushTick = null;
@@ -390,7 +490,7 @@ export function startService(cafe) {
     let group = 0;
     async function arrive(k, n) {
       const look = k.kind === 'banned' ? { body: C.navyDeep, hair: C.burgundy } : k.kind === 'group' ? { body: '#8f8a84', hair: '#6d6863' } : { body: k.body, hair: C.navyDeep };
-      const p = add(person({ ...look, skin: C.skin[n % 5] }));
+      const p = tapAs(add(person({ ...look, skin: C.skin[n % 5] })), k.kind === 'guest' ? 'customer' : 'bouncer');
       p.position.set(-5.4, 0, 13.6);
       if (!(await walk(p, [[-1.2, 11.3], [0.7, 11.3], [1.9, 10.5]], 1.9).then(() => my === run))) return;
       if (bouncer) bouncer.rotation.y = Math.atan2(p.position.x - 1.2, p.position.z - 9.4);
@@ -422,11 +522,11 @@ export function startService(cafe) {
         const k = kinds[n % kinds.length];
         if (k.kind === 'group') {
           group = 0;
-          for (let g = 0; g < 4; g++) { arrive(k, n + g); if (!(await wait(650))) return; }
-          if (!(await wait(3200))) return;
+          for (let g = 0; g < 4; g++) { arrive(k, n + g); if (!(await wait(1000))) return; }
+          if (!(await wait(5200))) return;
         } else {
           arrive(k, n);
-          if (!(await wait(2600))) return;
+          if (!(await wait(4200))) return;
         }
       }
     })();
@@ -478,7 +578,7 @@ export function startService(cafe) {
     function breakIt() { broken = true; next = null; st.log = 'The burner has gone out. Orders still go to the station, and they fail.'; dosaGlow.color.set('#3a3330'); render(); }
     function fixIt() { broken = false; next = null; dosaGlow.color.set(C.honey); st.log = 'The burner is fixed, but the breaker does not know yet. It will find out on its next test order.'; render(); }
     // on its own: break the burner, fix it a little after the breaker trips, and break it again once all is well
-    let next = { at: performance.now() + (reduce ? 500 : 3000), fn: breakIt };
+    let next = { at: performance.now() + (reduce ? 500 : 4500), fn: breakIt };
     const from = V(8.4, 1.5, 5.85), to = V(3.85, 1.5, 1.4);
     const flyer = add(new THREE.Group());
     const fslip = rbox(0.36, 0.48, 0.025, C.paper, { r: 0.008 });
@@ -501,7 +601,7 @@ export function startService(cafe) {
     (async () => {
       let openedAt = 0;
       while (my === run) {
-        if (!(await wait(1300))) return;
+        if (!(await wait(1900))) return;
         if (!autoplay) continue;
         if (next && performance.now() > next.at) next.fn();
         if (st.state === 'open') {
@@ -510,7 +610,7 @@ export function startService(cafe) {
           bubble(D.waiter, 'Out of dosa. Idli instead?', 'no', 1500);
           st.log = 'The waiter does not even try the dosa station. Customers get an answer straight away, and an idli.';
           render();
-          if (performance.now() - openedAt > 6500) { st.state = 'half'; st.log = 'After a pause, the breaker lets one dosa order through to test the burner.'; render(); }
+          if (performance.now() - openedAt > 9000) { st.state = 'half'; st.log = 'After a pause, the breaker lets one dosa order through to test the burner.'; render(); }
           continue;
         }
         if (!(await fly(from, to, 900))) return;
@@ -522,7 +622,7 @@ export function startService(cafe) {
           if (st.fails >= 3) {
             st.state = 'open';
             openedAt = performance.now();
-            next = { at: openedAt + 4500, fn: fixIt };
+            next = { at: openedAt + 7000, fn: fixIt };
             D.breakerLever.rotation.z = -0.9;
             st.log = 'Three failures in a row. The breaker trips: dosa orders stop going to the station, so cooks and customers stop waiting on it.';
           }
@@ -531,7 +631,7 @@ export function startService(cafe) {
           if (!(await fly(to, from, 800))) return;
           flyer.visible = false;
           st.served++;
-          if (st.state === 'half') { st.state = 'closed'; st.fails = 0; D.breakerLever.rotation.z = 0; st.log = 'The test order worked. The breaker closes and dosa orders flow again.'; next = { at: performance.now() + 8000, fn: breakIt }; }
+          if (st.state === 'half') { st.state = 'closed'; st.fails = 0; D.breakerLever.rotation.z = 0; st.log = 'The test order worked. The breaker closes and dosa orders flow again.'; next = { at: performance.now() + 11000, fn: breakIt }; }
           else { st.fails = 0; if (!st.log.startsWith('The burner is fixed')) st.log = 'Dosa orders go to the dosa station as normal.'; }
           render();
         }
@@ -568,13 +668,15 @@ export function startService(cafe) {
   }
   function kitchenAtWork(dt, t) {
     if (reduce) return;
+    const rushing = mode === 'rush';
     for (const c of crew) {
+      if (rushing) { c.gx = c.home; c.gz = 2.2; c.face = Math.PI; }
       const moving = stepTo(c.obj, c.gx, c.gz, dt, 1.1);
       legs(c.obj, t, moving);
       if (!moving) turnTo(c.obj, c.face, dt);
-      workArms(c.obj, t, c.k, !moving);
+      workArms(c.obj, t, c.k, !moving && (!rushing || c.obj.userData.cooking));
       c.wait -= dt;
-      if (c.wait <= 0 && !moving) {
+      if (c.wait <= 0 && !moving && !rushing) {
         // mostly cook at the station; now and then turn round to grab something from the prep counter
         const toPrep = Math.random() < 0.35;
         c.gx = clamp(c.home + rnd(-0.6, 0.6), 2.0, 13.6);
@@ -583,15 +685,17 @@ export function startService(cafe) {
         c.wait = rnd(2.2, 5);
       }
     }
-    const h = head, [hx, hz, hf] = chefSpots[h.i];
-    const moving = stepTo(h.obj, hx, hz, dt, 0.9);
+    // the head chef paces; in rush hour he stands by the rail and hands out tickets
+    const h = head, [hx, hz, hf] = rushing ? [13.2, 4.7, -Math.PI / 2] : chefSpots[h.i];
+    const moving = stepTo(h.obj, hx, hz, dt, rushing ? 1.6 : 0.9);
     legs(h.obj, t, moving);
-    if (!moving) turnTo(h.obj, hf, dt);
-    workArms(h.obj, t, h.k, !moving, 'point');
+    h.point = Math.max(0, (h.point || 0) - dt);
+    if (!moving && !(rushing && h.point > 0)) turnTo(h.obj, hf, dt);
+    workArms(h.obj, t, h.k, !moving && (!rushing || h.point > 0), 'point');
     h.wait -= dt;
-    if (h.wait <= 0 && !moving) { h.i = (h.i + 1) % chefSpots.length; h.wait = rnd(2.5, 4.5); }
-    // extra cooks in rush hour cook too, once they're at their place
-    for (const c of [D.extraCook, extra2]) if (c.visible) workArms(c, t, 3, ![...actors].some((a) => a.obj === c));
+    if (h.wait <= 0 && !moving && !rushing) { h.i = (h.i + 1) % chefSpots.length; h.wait = rnd(2.5, 4.5); }
+    // extra cooks cook too, once they're at their place
+    for (const c of [D.extraCook, extra2]) if (c.visible) workArms(c, t, 3, c.userData.ready && c.userData.cooking);
     D.anchors.chef.set(h.obj.position.x, 2.7, h.obj.position.z);
   }
 
@@ -626,6 +730,15 @@ export function startService(cafe) {
       plate.rotation.y = t * 0.6;
       halo.position.y = -0.45;
       halo.material.opacity = 0.55 + Math.sin(t * 4) * 0.3;
+    }
+    for (const w of tweens) {
+      if (w.my !== run) { tweens.delete(w); continue; }
+      if (!autoplay) continue;
+      w.t = Math.min(1, w.t + dt / w.dur);
+      const u = ease(w.t);
+      w.obj.position.lerpVectors(w.a, w.b, u);
+      w.obj.position.y += Math.sin(u * Math.PI) * 0.7;
+      if (w.t >= 1) { tweens.delete(w); w.res(true); }
     }
     if (rushTick && mode === 'rush') rushTick(dt);
     D.anchors.rush.set(D.extraCook.position.x, 2.6, D.extraCook.position.z);
