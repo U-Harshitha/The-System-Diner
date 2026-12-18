@@ -321,7 +321,57 @@ html.menu-open { overflow: hidden; }
 .link { border: 0; background: none; padding: 0; text-decoration: underline; text-underline-offset: 3px; color: inherit; }
 
 /* ───────── phones ───────── */
+
+/* the story caption that sits by the action during a simulation */
+.story {
+  position: absolute; z-index: 3; left: calc(clamp(16px, 2vw, 28px) + 360px); right: 270px; bottom: 18px; margin: 0 auto; max-width: 520px;
+  background: var(--paper); color: var(--navy); padding: 12px 18px 14px 20px; border-radius: 4px;
+  border-left: 4px solid var(--honey); box-shadow: 0 0 0 1px rgb(31 42 68 / 0.08), 0 16px 34px -18px rgb(19 26 44 / 0.55);
+}
+.story[hidden] { display: none; }
+.story.fresh { animation: story-in 420ms var(--ease); }
+.story.ok { border-left-color: #4f7a52; }
+.story.warn { border-left-color: var(--rose-deep, #b5707a); }
+.story.no, .story.bad { border-left-color: var(--burgundy); }
+.story-k { display: block; font: 600 0.58rem/1.3 var(--sans); letter-spacing: 0.16em; text-transform: uppercase; color: var(--rose-deep, #9a5a64); }
+.story-t { display: block; font: 600 1.45rem/1.12 var(--serif); margin-top: 3px; }
+.story.no .story-t, .story.bad .story-t { color: var(--burgundy); }
+.story-p { font: 400 0.86rem/1.45 var(--sans); margin-top: 4px; color: #3b4560; }
+@keyframes story-in { from { opacity: 0; transform: translateY(10px); } }
+.stage[data-mode='explore'] .story { display: none; }
+
+/* during a simulation the other dots step back, so the story stands out */
+.stage:not([data-mode='explore']) .pin:not(.on):not(:hover):not(.hover) { opacity: 0.35; }
+
+/* live counters floating over the café */
+.badge {
+  position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; z-index: 1;
+  font: 500 0.72rem/1 var(--sans); letter-spacing: 0.02em; padding: 6px 9px; border-radius: 999px;
+  background: var(--navy); color: var(--cream); box-shadow: 0 6px 16px -8px rgb(19 26 44 / 0.6);
+}
+.badge b { font: 600 0.95rem/1 var(--serif); margin-right: 2px; color: var(--honey); }
+.badge.hot { background: var(--burgundy); }
+.badge.hot b { color: var(--cream); }
+.badge.up { background: #3f6a46; }
+.badge.up b { color: var(--cream); }
+.badge.grp { background: var(--honey); color: var(--navy); }
+.badge.grp b { color: var(--navy); }
+
+/* rush hour's chapter list */
+.chapters { list-style: none; margin: 14px 0 0; padding: 0; counter-reset: ch; display: grid; gap: 2px; }
+.chapters li { counter-increment: ch; display: flex; gap: 10px; align-items: baseline; font: 500 0.8rem/1.35 var(--sans); color: #8a90a2; padding: 3px 0; }
+.chapters li::before { content: counter(ch); flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font: 600 0.62rem/1 var(--sans); border: 1px solid currentColor; }
+.chapters li.done { color: #5a6380; }
+.chapters li.done::before { content: '✓'; background: rgb(31 42 68 / 0.08); border-color: transparent; }
+.chapters li.now { color: var(--navy); font-weight: 600; }
+.chapters li.now::before { background: var(--burgundy); border-color: var(--burgundy); color: var(--cream); }
+
 @media (max-width: 760px) {
+  .story { left: 8px; right: 8px; bottom: auto; top: 56px; max-width: none; padding: 9px 12px 10px 14px; }
+  .story-t { font-size: 1.12rem; }
+  .story-p { font-size: 0.76rem; line-height: 1.35; }
+  .badge { font-size: 0.64rem; padding: 5px 8px; }
+  .badge b { font-size: 0.82rem; }
   .bar { flex-wrap: wrap; padding-top: 16px; }
   .brand-sub { font-size: 0.58rem; letter-spacing: 0.14em; }
   .stage { min-height: 440px; }
@@ -341,7 +391,7 @@ html.menu-open { overflow: hidden; }
   .modes { justify-content: flex-start; top: 8px; left: 8px; right: 8px; transform: none; max-width: none; gap: 0; }
   .modes button { padding: 0 11px; font-size: 0.76rem; }
   .modes [aria-pressed='true']::after { left: 11px; right: 11px; }
-  .stage:not([data-mode='explore']) { height: 50vh; height: 50svh; min-height: 330px; }
+  .stage:not([data-mode='explore']) { height: 56vh; height: 56svh; min-height: 360px; }
   .stage:not([data-mode='explore']) .cam { bottom: 8px; }
   .sim { position: relative; left: auto; top: auto; width: auto; max-height: none; margin: 12px 16px 0; }
   .sim-title { font-size: 1.55rem; }

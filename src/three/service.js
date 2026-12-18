@@ -75,6 +75,7 @@ export function startService(cafe) {
     tweens.clear();
     for (const b of bubbles) b.el.remove();
     bubbles.clear();
+    clearStory();
   }
   const wait = (ms) => { const my = run; return new Promise((res) => setTimeout(() => res(my === run), reduce ? Math.min(ms, 300) : ms)); };
 
@@ -88,6 +89,56 @@ export function startService(cafe) {
     const b = { el, obj, until: performance.now() + ms };
     bubbles.add(b);
     return b;
+  }
+
+  // ───────── telling the story: a caption by the action, a glowing ring on the floor, live counters in the scene
+  const cap = document.createElement('div');
+  cap.className = 'story';
+  cap.hidden = true;
+  cap.setAttribute('aria-live', 'polite');
+  cafe.stage.append(cap);
+  function story(kicker, title, text = '', kind = '') {
+    const key = kicker + title;
+    if (cap.dataset.key !== key) {
+      cap.dataset.key = key;
+      cap.className = `story ${kind}`;
+      cap.innerHTML = `<span class="story-k">${esc(kicker)}</span><b class="story-t">${esc(title)}</b>${text ? `<p class="story-p">${esc(text)}</p>` : ''}`;
+      cap.classList.remove('fresh'); void cap.offsetWidth; cap.classList.add('fresh');
+    }
+    cap.hidden = false;
+  }
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48), new THREE.MeshBasicMaterial({ color: C.honey, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.visible = false;
+  scene.add(ring);
+  const ringAt = { obj: null, x: 0, z: 0, r: 1 };
+  // light up the floor under what the story is about; obj makes the ring follow someone
+  function spot(x, z, r = 1, obj = null) { Object.assign(ringAt, { x, z, r, obj }); ring.visible = true; }
+  // move the camera, unless the visitor has just turned or zoomed it themselves
+  function shot(p, zoom, el) {
+    if (performance.now() - cafe.userMovedAt < 6000) return;
+    cafe.aim(p, { zoom, el });
+  }
+  const badges = new Map();
+  // a counter that floats over a place in the café; pos is a function so it can follow someone
+  function badge(key, pos, html, kind = '') {
+    let b = badges.get(key);
+    if (!b) {
+      const el = document.createElement('div');
+      layer.append(el);
+      b = { el, html: null, kind: null };
+      badges.set(key, b);
+    }
+    b.pos = pos;
+    if (b.html !== html) { b.el.innerHTML = html; b.html = html; }
+    if (b.kind !== kind) { b.el.className = `badge ${kind}`; b.kind = kind; }
+    b.el.hidden = false;
+  }
+  function unbadge(key) { const b = badges.get(key); if (b) { b.el.remove(); badges.delete(key); } }
+  function clearStory() {
+    cap.hidden = true; cap.dataset.key = '';
+    ring.visible = false;
+    for (const k of [...badges.keys()]) unbadge(k);
   }
 
   // ───────── switching between modes
@@ -105,7 +156,7 @@ export function startService(cafe) {
     resetKitchen();
     cafe.stage.dataset.mode = m;
     panel.hidden = m === 'explore';
-    cafe.shift(m === 'explore' || cafe.isPhone() ? 0 : 190);
+    cafe.shift(m === 'explore' || cafe.isPhone() ? 0 : 190, m !== 'explore' && cafe.isPhone() ? 46 : 0);
     if (m === 'explore') { cafe.home(); panel.innerHTML = ''; return; }
     ({ order: orderMode, rush: rushMode, firewall: doorMode, breaker: breakerMode })[m]();
     // on a phone the panel sits under a shorter café: bring both into view
@@ -191,10 +242,20 @@ export function startService(cafe) {
       later(6500, () => go(i + 1));
     }
     function pick(id) { dish = dishes.find((x) => x.id === id); food.material.color.set(foodColour[dish.id]); go(0); }
-    function again() { served++; dish = null; branch = null; i = 0; no++; ticket.visible = false; cafe.mark(null); cafe.aim(V(8, 0.6, 7), { zoom: 0.9 }); render(); }
+    function again() { served++; dish = null; branch = null; i = 0; no++; ticket.visible = false; trail.visible = false; ring.visible = false; cafe.mark(null); story('Place an order', 'A new customer is choosing…', 'Watch one order travel from the street to a table. Each stop is a part of a real system.'); shot(V(8, 0.6, 7), 0.9); render(); }
     add(ticket);
     ticket.visible = false;
     cafe.aim(V(8, 0.6, 7), { zoom: 0.9 });
+    story('Place an order', 'A customer is choosing…', 'Watch one order travel from the street to a table. Each stop is a part of a real system.');
+    // a dotted trail on the floor shows the way the ticket has come
+    const trail = add(new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: C.burgundy, dashSize: 0.22, gapSize: 0.16, transparent: true, opacity: 0.85 })));
+    function drawTrail(r) {
+      const pts = r.slice(0, i + 1).map((st, k) => { const q = spotPos(st, k, r, dish); return V(q.x, 0.06, q.z); });
+      trail.geometry.dispose();
+      trail.geometry = new THREE.BufferGeometry().setFromPoints(pts.length > 1 ? pts : [pts[0], pts[0]]);
+      trail.computeLineDistances();
+      trail.visible = pts.length > 1;
+    }
 
     const route = () => orderRoute.filter((s) => !s.branch || s.branch === branch || (branch === null && s.branch === 'hit'));
     function fill(text) { return text.replace('{station}', dish.station).replace('{hit}', dish.hit).replace('{miss}', dish.miss); }
@@ -211,7 +272,13 @@ export function startService(cafe) {
       slip.visible = !served;
       plate.visible = served;
       cafe.mark(s.spot);
-      cafe.aim(V(p.x, 0.6, p.z), { zoom: cafe.isPhone() ? 0.62 : 0.55 });
+      shot(V(p.x, 0.6, p.z), cafe.isPhone() ? 0.62 : 0.55);
+      spot(p.x, p.z, 0.8);
+      drawTrail(r);
+      const [kname] = cafe.label(s.spot);
+      const fork = s.spot === 'prep' && branch === null;
+      story(`${dish.name} · stop ${i + 1} of ${r.length}`, fork ? 'The prep counter is a cache: is it ready?' : `${kname} = ${s.cloud}`,
+        fork ? 'If it’s already prepped, that’s a cache hit: fast. If not, the cook goes to the pantry: a cache miss, slower.' : fill(s.say), branch === 'miss' && s.spot === 'pantry' ? 'warn' : '');
       render();
     }
     function render() {
@@ -279,7 +346,7 @@ export function startService(cafe) {
 
   function rushMode() {
     const my = run;
-    const fresh = () => ({ t: 0, cooks: 3, coolDown: 0, idle: 0, phase: 'ready', log: '', served: 0, rest: 0, spawn: 0, assign: 0, orders: 0 });
+    const fresh = () => ({ wentHome: 0, t: 0, cooks: 3, coolDown: 0, idle: 0, phase: 'ready', log: '', served: 0, rest: 0, spawn: 0, assign: 0, orders: 0 });
     let st = fresh();
     let started = false;
     const rail = []; // tickets waiting, oldest first
@@ -291,9 +358,9 @@ export function startService(cafe) {
     D.cooks.forEach((c) => (c.userData.cooking = false));
 
     function arrivalGap(t) {
-      if (t < 4) return 2.6; // a normal lunch
-      if (t < 42) return 0.78; // the rush
-      return 3.2;
+      if (t < 6) return 2.6; // a normal lunch
+      if (t < 50) return 0.85; // the rush
+      return 3.4;
     }
     function newCustomer() {
       if (line.length >= lineSpots.length) return; // the line is too long, so they go elsewhere
@@ -371,15 +438,55 @@ export function startService(cafe) {
       return true;
     }
 
+    // the story, one chapter at a time: each has its own shot, and waits for the café to get there
+    const P = cafe.isPhone();
+    const shots = {
+      door: [V(0.2, 0.6, 10.4), P ? 0.5 : 0.4, 42, null],
+      rail: [V(9.4, 1.4, 5.2), P ? 0.56 : 0.44, 50, null],
+      kitchen: [V(9.6, 0.6, 3.4), P ? 0.66 : 0.54, 54, [13.2, 4.7, 0.7]],
+      back: [V(14.2, 0.6, 3.4), P ? 0.5 : 0.4, 48, null],
+      wide: [V(7.5, 0.6, 7.6), P ? 0.82 : 1.08, 50, null],
+    };
+    const chapters = [
+      { id: 'arrive', at: 'door', hold: 7, mark: 'door', title: 'Customers walk in and order', text: 'Each order turns into a ticket. On a website, every click or page load is a request just like this.' },
+      { id: 'rail', at: 'rail', hold: 7, mark: 'rail', title: 'Tickets wait on the rail', text: 'The rail is a queue: tickets wait here in order, oldest first, until a cook is free.' },
+      { id: 'chef', at: 'kitchen', hold: 7, mark: 'chef', title: 'The head chef hands out tickets', text: 'He gives the oldest ticket to whichever cook is free. Each cook is like a server doing the work.' },
+      { id: 'pile', at: 'rail', hold: 5, mark: 'rail', when: () => rail.length >= 6, title: 'Tickets are piling up', text: 'Orders now come in faster than three cooks can cook them. The queue grows, and so does the wait.' },
+      { id: 'scale', at: 'back', hold: 7, mark: 'rush', when: () => st.cooks >= 4, follow: () => D.extraCook, title: 'Over 8 waiting: call in a cook', text: 'A new cook walks in and starts cooking. This is autoscaling: when it gets busy, another server starts up.' },
+      { id: 'scale2', at: 'back', hold: 6, mark: 'rush', when: () => st.cooks >= 5, follow: () => extra2, title: 'Still busy: one more cook', text: 'Help is added one step at a time, with a short wait to see if it was enough.' },
+      { id: 'drain', at: 'rail', hold: 7, mark: 'rail', when: () => st.cooks >= 4 && rail.length <= 4, title: 'The queue goes down', text: 'With more cooks, tickets leave the rail faster than they arrive. Nobody waits long now.' },
+      { id: 'down', at: 'back', hold: 7, mark: 'rush', when: () => st.wentHome > 0, title: 'Quiet again: a cook goes home', text: 'When it’s quiet, extra servers are switched off, so you only pay for what you need. That’s scaling down.' },
+      { id: 'recap', at: 'wide', hold: 99, mark: null, when: () => st.phase === 'done', title: 'That’s autoscaling', text: 'Busy: add cooks. Quiet: send them home. The café always has about the right number.' },
+    ];
+    let ch = 0, held = 0;
+    function showChapter() {
+      const c = chapters[ch];
+      const [p, zoom, el, r] = shots[c.at];
+      shot(p, zoom, el);
+      if (c.follow) spot(0, 0, 0.75, c.follow()); else if (r) spot(r[0], r[1], r[2]); else ring.visible = false;
+      cafe.mark(c.mark);
+      story(`Rush hour · ${ch + 1} of ${chapters.length}`, c.title, c.text);
+      render();
+    }
+    function nextChapter(dt) {
+      held += dt;
+      if (held < chapters[ch].hold) return;
+      const k = chapters.findIndex((c, i) => i > ch && (!c.when || c.when()));
+      if (k < 0) return;
+      ch = k; held = 0;
+      showChapter();
+    }
+    const pileAt = chapters.findIndex((c) => c.id === 'pile');
+    const canScale = () => ch > pileAt || (ch === pileAt && held > 2.5);
+
     function render() {
       const waitS = Math.round((rail.length * COOK_TIME) / st.cooks);
       patch(panel, `
         <p class="sim-kicker">Rush hour · Autoscaling</p>
         ${autoRow()}
-        <h2 class="sim-title">${esc({ ready: 'A normal lunchtime', rush: 'Here comes the lunch rush', scale: 'The head chef calls in a cook', drain: 'The tickets are clearing', calm: 'The rush is over', done: 'Back to normal' }[st.phase])}</h2>
-        <p class="sim-text">${esc(st.log)}</p>
+        <ol class="chapters">${chapters.map((c, i) => `<li class="${i < ch ? 'done' : i === ch ? 'now' : ''}">${esc(c.title)}</li>`).join('')}</ol>
         <div class="stats">
-          <div><b>${rail.length}</b><span>tickets waiting</span></div>
+          <div class="${rail.length > 8 ? 'bad' : ''}"><b>${rail.length}</b><span>tickets waiting</span></div>
           <div class="${line.length > 2 ? 'bad' : ''}"><b>${line.length}</b><span>in line outside</span></div>
           <div><b>${st.cooks}</b><span>cooks</span></div>
         </div>
@@ -387,13 +494,12 @@ export function startService(cafe) {
         <p class="meter-key"><span>Call a cook at 8</span></p>
         <p class="sim-note">Food takes about ${waitS < 1 ? 'no' : waitS} second${waitS === 1 ? '' : 's'} of waiting · ${st.served} served</p>
         <div class="sim-row">
-          <button type="button" class="sim-btn" data-rush="go">${started ? 'Start again' : 'Start the rush'}</button>
+          <button type="button" class="sim-btn ghost" data-rush="go">Start again</button>
           <button type="button" class="sim-link" data-read="rush">Read about autoscaling</button>
         </div>`);
     }
-    st.log = 'Customers come in, find a table and order. Each order becomes a ticket on the rail, and the head chef hands each ticket to a free cook.';
-    render();
-    setTimeout(() => { if (my === run && !started && autoplay) runRush(); }, reduce ? 300 : 2500);
+    showChapter();
+    setTimeout(() => { if (my === run && !started && autoplay) runRush(); }, reduce ? 300 : 1500);
     panel.onclick = (e) => {
       const b = e.target.closest('button'); const d = { ...b?.dataset };
       if (d.auto) { autoplay = !autoplay; if (autoplay && !started) runRush(); render(); return; }
@@ -401,20 +507,25 @@ export function startService(cafe) {
       if (d.read) cafe.openCard(d.read, true);
     };
     function runRush() { started = true; st.phase = 'ready'; render(); }
+    // counters over the rail, the line outside and the kitchen
+    const railBadge = () => badge('rail', () => V(11.2, 2.95, 5.6), `<b>${rail.length}</b> ticket${rail.length === 1 ? '' : 's'} waiting`, rail.length > 8 ? 'hot' : '');
+    const lineBadge = () => (line.length ? badge('line', () => V(-0.8, 2.3, 8.2), `<b>${line.length}</b> in line`, line.length > 2 ? 'hot' : '') : unbadge('line'));
+    const cookBadge = () => badge('cooks', () => V(16.2, 3.1, 1.4), `<b>${st.cooks}</b> cooks`, st.cooks > 3 ? 'up' : '');
 
     let tick = 0;
     rushTick = (dt) => {
       if (my !== run || !started || !autoplay) return;
       st.t += dt;
+      nextChapter(dt);
       st.spawn -= dt;
       if (st.spawn <= 0) { newCustomer(); st.spawn = arrivalGap(st.t) * (0.7 + Math.random() * 0.6); }
       seatFromLine();
       st.assign -= dt;
       if (st.assign <= 0 && distribute()) st.assign = 0.6;
-      if (st.phase === 'ready' && st.t > 4) { st.phase = 'rush'; st.log = 'Lunch! People arrive faster than three cooks can feed them. Tickets pile up on the rail, the tables fill, and a line forms outside.'; }
+      if (st.phase === 'ready' && st.t > 6) { st.phase = 'rush'; st.log = 'Lunch! People arrive faster than three cooks can feed them. Tickets pile up on the rail, the tables fill, and a line forms outside.'; }
       // autoscaling: more than 8 tickets waiting, and the last new cook has had time to help
       st.coolDown -= dt;
-      if (rail.length > 8 && st.coolDown <= 0 && st.cooks < 5) {
+      if (rail.length > 8 && st.coolDown <= 0 && st.cooks < 5 && canScale()) {
         const c = [D.extraCook, extra2][st.cooks - 3];
         const [x, z] = extraSpots[st.cooks - 3];
         c.visible = true;
@@ -432,8 +543,8 @@ export function startService(cafe) {
           : 'Still too many tickets. Another cook comes in. Help is added a step at a time, with a pause to see if it was enough.';
       }
       if (st.phase === 'scale' && st.coolDown < 5 && rail.length < 6) { st.phase = 'drain'; st.log = 'With more cooks, tickets leave the rail faster than they arrive. The line outside gets shorter.'; }
-      if (st.t > 42 && !['calm', 'done'].includes(st.phase)) { st.phase = 'calm'; st.log = 'The lunch crowd thins out.'; }
-      if (st.t > 42 && !rail.length && !line.length) {
+      if (st.t > 50 && !['calm', 'done'].includes(st.phase)) { st.phase = 'calm'; st.log = 'The lunch crowd thins out.'; }
+      if (st.t > 50 && !rail.length && !line.length) {
         st.idle += dt;
         if (st.idle > 3 && st.cooks > 3) {
           st.idle = 0;
@@ -441,6 +552,7 @@ export function startService(cafe) {
           const c = [D.extraCook, extra2][st.cooks - 3];
           c.userData.ready = false;
           bubble(head.obj, 'Thanks, you can go home', 'ok', 1500);
+          st.wentHome++;
           walk(c, [[15.4, 2.7], [17.2, 2.7]], 2.4).then(() => (c.visible = false));
           st.phase = st.cooks === 3 ? 'done' : 'calm';
           st.log = st.cooks === 3 ? 'The extra cooks go home. Fewer servers when it’s quiet means a smaller bill. That’s scaling back down.' : 'Quieter now, so one extra cook goes home.';
@@ -449,7 +561,7 @@ export function startService(cafe) {
       if (st.phase === 'done' && !tablePlaces.some((p) => p.who)) { st.rest += dt; if (st.rest > 6) return setMode('rush'); }
       D.tickets.forEach((tk, k) => (tk.visible = k < rail.length));
       tick += dt;
-      if (tick > 0.3) { tick = 0; render(); }
+      if (tick > 0.3) { tick = 0; render(); railBadge(); lineBadge(); cookBadge(); }
     };
   }
   let rushTick = null;
@@ -460,8 +572,16 @@ export function startService(cafe) {
     const rules = { banned: true, group: true };
     const tally = { in: 0, out: 0, trouble: 0 };
     const log = [];
-    cafe.aim(V(1.2, 0.6, 10.4), { zoom: cafe.isPhone() ? 0.5 : 0.42, el: 40 });
+    const P = cafe.isPhone();
+    const wideShot = () => shot(V(0.6, 0.6, 10.6), P ? 0.56 : 0.46, 40);
+    const closeShot = () => shot(V(1.3, 0.6, 10.2), P ? 0.42 : 0.34, 36);
+    cafe.aim(V(0.6, 0.6, 10.6), { zoom: P ? 0.56 : 0.46, el: 40 });
     const bouncer = scene.children.find((o) => o.userData.concept === 'bouncer');
+    spot(1.2, 9.4, 0.8);
+    cafe.mark('bouncer');
+    let userRules = false; // once you touch a rule, autoplay stops changing them
+    const ruleText = () => !rules.banned && !rules.group ? 'Both rules are off.' : !rules.banned ? 'The banned-list rule is off.' : !rules.group ? 'The group rule is off.' : 'Both rules are on.';
+    story('The bouncer · Firewall and rate limiting', 'The bouncer checks everyone at the door', 'Rule 1: no one on the banned list (a firewall). Rule 2: no more than 2 from one group at a time (rate limiting).');
 
     function render() {
       patch(panel, `
@@ -481,24 +601,36 @@ export function startService(cafe) {
     }
     render();
     panel.onclick = (e) => { const b = e.target.closest('button'); const d = { ...b?.dataset }; if (d.auto) { autoplay = !autoplay; render(); } if (d.read) cafe.openCard(d.read, true); };
-    panel.onchange = (e) => { const r = e.target.dataset.rule; if (r) { rules[r] = e.target.checked; render(); } };
+    panel.onchange = (e) => { const r = e.target.dataset.rule; if (r) { userRules = true; rules[r] = e.target.checked; render(); } };
 
     const kinds = [
       { kind: 'guest', body: C.rose }, { kind: 'guest', body: C.honey }, { kind: 'banned' },
       { kind: 'guest', body: C.leaf }, { kind: 'group' }, { kind: 'guest', body: C.navySoft }, { kind: 'banned' }, { kind: 'guest', body: C.rose },
     ];
-    let group = 0;
+    let group = 0, groupNo = 0;
     async function arrive(k, n) {
       const look = k.kind === 'banned' ? { body: C.navyDeep, hair: C.burgundy } : k.kind === 'group' ? { body: '#8f8a84', hair: '#6d6863' } : { body: k.body, hair: C.navyDeep };
       const p = tapAs(add(person({ ...look, skin: C.skin[n % 5] })), k.kind === 'guest' ? 'customer' : 'bouncer');
       p.position.set(-5.4, 0, 13.6);
+      const who = k.kind === 'banned' ? 'On the banned list' : k.kind === 'group' ? `Group · ${groupNo + 1} of 4` : 'Customer';
+      const myNo = groupNo; if (k.kind === 'group') groupNo++;
+      const key = `p${n}`;
+      badge(key, () => V(p.position.x, 2.75, p.position.z), esc(who), k.kind === 'banned' ? 'hot' : k.kind === 'group' ? 'grp' : '');
       if (!(await walk(p, [[-1.2, 11.3], [0.7, 11.3], [1.9, 10.5]], 1.9).then(() => my === run))) return;
+      closeShot();
       if (bouncer) bouncer.rotation.y = Math.atan2(p.position.x - 1.2, p.position.z - 9.4);
       p.rotation.y = Math.atan2(1.2 - p.position.x, 9.4 - p.position.z);
-      if (!(await wait(700))) return;
+      if (!(await wait(900))) return;
       let ok = true, why = '';
       if (k.kind === 'banned' && rules.banned) { ok = false; why = 'on the banned list'; }
       if (k.kind === 'group') { group++; if (rules.group && group > 2) { ok = false; why = 'third from the same group'; } }
+      const kick = `The bouncer · ${ruleText()}`;
+      if (!ok && k.kind === 'banned') story(kick, 'Turned away: on the banned list', 'A firewall blocks visitors it already knows are bad, before they get inside.', 'no');
+      else if (!ok) story(kick, 'Turned away: too many from one group', 'Two from this group are already in. Rate limiting stops one visitor from sending too many requests at once.', 'no');
+      else if (k.kind === 'banned') story(kick, 'Trouble got in', 'The banned-list rule is off, so a known troublemaker walked straight in. That’s a website with no firewall.', 'bad');
+      else if (k.kind === 'group' && group > 2) story(kick, 'The group floods in', 'With no limit, one group takes every table and other customers can’t get in. That’s why sites limit requests.', 'bad');
+      else if (k.kind === 'group') story(kick, `Group guest ${group}: let in`, `Up to 2 from one group is fine.`, 'ok');
+      else story(kick, 'Let in', 'Not on the banned list, not part of a crowd. In they go.', 'ok');
       if (ok) {
         const trouble = k.kind === 'banned' || (k.kind === 'group' && group > 2);
         if (trouble) { tally.trouble++; log.push({ kind: 'bad', text: k.kind === 'banned' ? 'Someone on the banned list got in' : 'A group flooded the tables' }); }
@@ -514,19 +646,33 @@ export function startService(cafe) {
         render();
         await walk(p, [[0.7, 11.3], [-1.2, 11.3], [-5.4, 13.6]], 2.1);
       }
+      unbadge(key);
       if (my === run) { scene.remove(p); extras.delete(p); }
     }
     (async () => {
       for (let n = 0; my === run; n++) {
         while (!autoplay) if (!(await wait(400))) return;
         const k = kinds[n % kinds.length];
+        // autoplay tries each rule switched off in turn, so you see what slips through
+        if (n % kinds.length === 0 && !userRules) {
+          const round = Math.floor(n / kinds.length) % 3;
+          rules.banned = round !== 1;
+          rules.group = round !== 2;
+          render();
+          story('The bouncer', round === 0 ? 'Both rules on' : round === 1 ? 'Now: banned-list rule off' : 'Now: group rule off',
+            round === 0 ? 'Watch who the bouncer turns away, and why.' : round === 1 ? 'What happens with no firewall? Watch the next person on the banned list.' : 'What happens with no rate limit? Watch the next big group.', round ? 'warn' : '');
+          wideShot();
+          if (!(await wait(3200))) return;
+        }
         if (k.kind === 'group') {
-          group = 0;
+          group = 0; groupNo = 0;
+          story(`The bouncer · ${ruleText()}`, 'A group of 4 arrives together', rules.group ? 'The rule says no more than 2 from one group at a time. Watch the third.' : 'The group rule is off. Watch them all walk in.', 'warn');
+          wideShot();
           for (let g = 0; g < 4; g++) { arrive(k, n + g); if (!(await wait(1000))) return; }
           if (!(await wait(5200))) return;
         } else {
           arrive(k, n);
-          if (!(await wait(4200))) return;
+          if (!(await wait(5400))) return;
         }
       }
     })();
@@ -547,8 +693,25 @@ export function startService(cafe) {
   function breakerMode() {
     const my = run;
     const st = { state: 'closed', fails: 0, served: 0, idli: 0, log: 'Dosa orders go to the dosa station as normal.' };
-    cafe.aim(V(5.2, 0.6, 4), { zoom: cafe.isPhone() ? 0.62 : 0.5, el: 42 });
+    const P = cafe.isPhone();
+    const K = 'The breaker · Circuit breaker';
+    const shots = {
+      mid: () => shot(V(5.4, 0.6, 3.6), P ? 0.66 : 0.56, 44),
+      burner: () => shot(V(3.85, 0.6, 1.9), P ? 0.48 : 0.4, 40),
+      box: () => shot(V(2.4, 1.2, 1.5), P ? 0.44 : 0.36, 34),
+      waiter: () => shot(V(D.waiter.position.x, 0.6, D.waiter.position.z), P ? 0.52 : 0.44, 42),
+    };
+    cafe.aim(V(5.4, 0.6, 3.6), { zoom: P ? 0.66 : 0.56, el: 44 });
+    spot(3.85, 1.5, 0.9);
+    cafe.mark('breaker');
+    story(K, 'Dosa orders go to the dosa station', 'Each order flies from the pass to the station and comes back as a dosa. The breaker box on the wall watches how it goes.');
+    const stateName = { closed: 'Closed', open: 'Open', half: 'Half-open' };
+    function counters() {
+      badge('box', () => V(1.95, 3.05, 0.3), `Breaker: <b>${stateName[st.state]}</b>`, st.state === 'open' ? 'hot' : st.state === 'half' ? 'grp' : 'up');
+      badge('burner', () => V(3.85, 3.5, 1.0), broken ? `Burner <b>broken</b> · ${'✕'.repeat(st.fails)}${'○'.repeat(Math.max(0, 3 - st.fails))}` : 'Burner <b>OK</b>', broken ? 'hot' : '');
+    }
     function render() {
+      counters();
       patch(panel, `
         <p class="sim-kicker">The breaker · Circuit breaker</p>
         ${autoRow()}
@@ -575,8 +738,16 @@ export function startService(cafe) {
       if (d.burner === 'fix') fixIt();
     };
 
-    function breakIt() { broken = true; next = null; st.log = 'The burner has gone out. Orders still go to the station, and they fail.'; dosaGlow.color.set('#3a3330'); render(); }
-    function fixIt() { broken = false; next = null; dosaGlow.color.set(C.honey); st.log = 'The burner is fixed, but the breaker does not know yet. It will find out on its next test order.'; render(); }
+    function breakIt() {
+      broken = true; next = null; st.log = 'The burner has gone out. Orders still go to the station, and they fail.'; dosaGlow.color.set('#3a3330');
+      story(K, 'The dosa burner breaks', 'Orders still go to the station, and each one fails. Customers wait, then get nothing.', 'bad');
+      shots.burner(); spot(3.85, 1.5, 0.9); render();
+    }
+    function fixIt() {
+      broken = false; next = null; dosaGlow.color.set(C.honey); st.log = 'The burner is fixed, but the breaker does not know yet. It will find out on its next test order.';
+      story(K, 'Someone fixes the burner', 'The breaker doesn’t know yet. After a pause it will check by itself.', 'ok');
+      shots.burner(); spot(3.85, 1.5, 0.9); render();
+    }
     // on its own: break the burner, fix it a little after the breaker trips, and break it again once all is well
     let next = { at: performance.now() + (reduce ? 500 : 4500), fn: breakIt };
     const from = V(8.4, 1.5, 5.85), to = V(3.85, 1.5, 1.4);
@@ -608,30 +779,47 @@ export function startService(cafe) {
           // fail fast: no ticket goes to the station
           st.idli++;
           bubble(D.waiter, 'Out of dosa. Idli instead?', 'no', 1500);
+          story(K, 'Open: answer fast, offer idli', 'The waiter doesn’t even try the broken station. Customers get an answer straight away, and something else to eat.', 'warn');
+          shots.waiter(); spot(0, 0, 0.8, D.waiter);
           st.log = 'The waiter does not even try the dosa station. Customers get an answer straight away, and an idli.';
           render();
-          if (performance.now() - openedAt > 9000) { st.state = 'half'; st.log = 'After a pause, the breaker lets one dosa order through to test the burner.'; render(); }
+          if (performance.now() - openedAt > 9000) {
+            st.state = 'half'; st.log = 'After a pause, the breaker lets one dosa order through to test the burner.';
+            story(K, 'Half-open: try one test order', 'After a pause, the breaker lets one dosa order through, to see if the station works again.', 'warn');
+            shots.mid(); spot(1.95, 0.7, 0.8); render();
+          }
           continue;
         }
         if (!(await fly(from, to, 900))) return;
         if (broken) {
           flyer.visible = false;
           bubble({ position: V(3.85, 0, 1.4) }, '✕ Failed', 'bad', 1100);
-          if (st.state === 'half') { st.state = 'open'; openedAt = performance.now(); st.log = 'The test order failed, so the breaker opens again for another pause.'; D.breakerLever.rotation.z = -0.9; render(); continue; }
+          if (st.state === 'half') {
+            st.state = 'open'; openedAt = performance.now(); st.log = 'The test order failed, so the breaker opens again for another pause.'; D.breakerLever.rotation.z = -0.9;
+            story(K, 'The test failed: open again', 'Still broken, so the breaker waits a little longer before the next test.', 'no');
+            shots.box(); spot(1.95, 0.7, 0.8); render(); continue;
+          }
           st.fails++;
+          if (st.fails < 3) story(K, `Order failed: ${st.fails} of 3`, 'The breaker counts failures in a row. At 3, it trips.', 'bad');
           if (st.fails >= 3) {
             st.state = 'open';
             openedAt = performance.now();
             next = { at: openedAt + 7000, fn: fixIt };
             D.breakerLever.rotation.z = -0.9;
             st.log = 'Three failures in a row. The breaker trips: dosa orders stop going to the station, so cooks and customers stop waiting on it.';
+            story(K, '3 fails in a row: the breaker trips', 'The breaker is now open. Dosa orders stop going to the broken station at all, so nobody waits on it.', 'no');
+            shots.box(); spot(1.95, 0.7, 0.8);
           }
           render();
         } else {
           if (!(await fly(to, from, 800))) return;
           flyer.visible = false;
           st.served++;
-          if (st.state === 'half') { st.state = 'closed'; st.fails = 0; D.breakerLever.rotation.z = 0; st.log = 'The test order worked. The breaker closes and dosa orders flow again.'; next = { at: performance.now() + 11000, fn: breakIt }; }
+          if (st.state === 'half') {
+            st.state = 'closed'; st.fails = 0; D.breakerLever.rotation.z = 0; st.log = 'The test order worked. The breaker closes and dosa orders flow again.'; next = { at: performance.now() + 11000, fn: breakIt };
+            story(K, 'The test worked: closed again', 'Dosa orders flow to the station as normal. The breaker keeps watching.', 'ok');
+            shots.mid(); spot(3.85, 1.5, 0.9);
+          }
           else { st.fails = 0; if (!st.log.startsWith('The burner is fixed')) st.log = 'Dosa orders go to the dosa station as normal.'; }
           render();
         }
@@ -751,6 +939,17 @@ export function startService(cafe) {
       s.scale.setScalar(0.5 + u * 1.2);
       s.material.opacity = 0.55 * (1 - u);
     });
+    // the story's ring and counters
+    if (ring.visible) {
+      const o = ringAt.obj?.position;
+      ring.position.set(o ? o.x : ringAt.x, 0.05, o ? o.z : ringAt.z);
+      ring.scale.setScalar(ringAt.r * (1 + Math.sin(t * 3) * 0.06));
+      ring.material.opacity = 0.55 + Math.sin(t * 3) * 0.25;
+    }
+    for (const b of badges.values()) {
+      const s = cafe.toScreen(b.pos());
+      b.el.style.transform = `translate(${s.x}px, ${s.y}px) translate(-50%, -100%)`;
+    }
     // speech tags
     const now = performance.now();
     for (const b of bubbles) {

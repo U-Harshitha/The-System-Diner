@@ -352,6 +352,7 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
     canvas.style.cursor = id ? 'pointer' : drag ? 'grabbing' : 'grab';
   }
   let drag = null;
+  let userMovedAt = 0; // the simulations leave the camera alone for a while after you move it
   const pointers = new Map();
   canvas.addEventListener('pointerdown', (e) => {
     try { canvas.setPointerCapture(e.pointerId); } catch {}
@@ -364,6 +365,7 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
     if (drag && drag.pinch && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       want.zoom = clamp(drag.zoom * (drag.pinch / Math.hypot(a.x - b.x, a.y - b.y)), 0.35, 1.15);
+      userMovedAt = performance.now();
       return;
     }
     if (drag && !drag.pinch && pointers.has(e.pointerId)) {
@@ -373,6 +375,7 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
         want.az = clamp(drag.az - dx * 0.005, AZ_MIN, AZ_MAX);
         if (!drag.touch) want.el = clamp(drag.el + dy * 0.004, THREE.MathUtils.degToRad(20), THREE.MathUtils.degToRad(68));
         canvas.style.cursor = 'grabbing';
+        userMovedAt = performance.now();
       }
       return;
     }
@@ -407,6 +410,7 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
     if (!e.ctrlKey) return; // trackpad pinch; plain scrolling still scrolls the page
     e.preventDefault();
     want.zoom = clamp(want.zoom * (1 + e.deltaY * 0.01), 0.35, 1.15);
+    userMovedAt = performance.now();
   }, { passive: false });
   const marker = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.24, 32), new THREE.MeshBasicMaterial({ color: C.burgundy, transparent: true, opacity: 0.8 }));
   marker.rotation.x = -Math.PI / 2;
@@ -424,6 +428,8 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
     const b = e.target.closest('[data-cam]');
     if (!b) return;
     const a = b.dataset.cam;
+    if (a !== 'reset' && a !== 'replay') userMovedAt = performance.now();
+    else userMovedAt = 0;
     if (a === 'in') want.zoom = clamp(want.zoom * 0.8, 0.35, 1.15);
     if (a === 'out') want.zoom = clamp(want.zoom / 0.8, 0.35, 1.15);
     if (a === 'left') want.az = clamp(want.az + 0.3, AZ_MIN, AZ_MAX);
@@ -463,7 +469,7 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
 
   // ───────── hooks for the simulations (service.js)
   let focus = null;
-  let shiftPx = 0;
+  let shiftPx = 0, shiftPy = 0;
   const frameFns = [];
 
   // ───────── frame loop
@@ -543,12 +549,16 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
       rest.lerp(tmp, 1 - Math.exp(-Math.min(raw, 0.1) * 2.5));
     }
     const aim = focus ? focus.clone() : rest.clone();
-    if (shiftPx) {
+    if (shiftPx || shiftPy) {
       // keep what we're looking at clear of the panel: slide the view so it sits right of centre
       const h = stage.clientHeight || 1;
       const wpp = (2 * view.fit * view.zoom * Math.tan(THREE.MathUtils.degToRad(12))) / h;
       aim.x -= Math.cos(view.az) * shiftPx * wpp;
       aim.z += Math.sin(view.az) * shiftPx * wpp;
+      // and down, clear of a caption along the top: look a little further in
+      const dz = (shiftPy * wpp) / Math.max(0.3, Math.sin(view.el));
+      aim.x -= Math.sin(view.az) * dz;
+      aim.z -= Math.cos(view.az) * dz;
     }
     target.lerp(aim, reduce ? 1 : 1 - Math.exp(-Math.min(raw, 0.1) * 4));
     if (inIntro) introPose(introT, pose);
@@ -570,6 +580,7 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
     toScreen: (p) => toScreen(p),
     onFrame: (fn) => frameFns.push(fn),
     get introDone() { return introT >= INTRO_END; },
+    get userMovedAt() { return userMovedAt; },
     // point the camera at something (or null to let it go), optionally from a new angle
     aim(p, opts = {}) {
       focus = p ? p.clone() : null;
@@ -578,7 +589,7 @@ export async function startCafe({ concepts, courses, pinLabels, meanings = {} })
       if (opts.az != null) want.az = THREE.MathUtils.degToRad(opts.az);
     },
     home() { focus = null; Object.assign(want, home()); },
-    shift(px) { shiftPx = px; },
+    shift(px, py = 0) { shiftPx = px; shiftPy = py; },
     mark(id) { Object.values(pins).forEach((p) => p.classList.toggle('on', p.dataset.id === id)); },
   };
 }
